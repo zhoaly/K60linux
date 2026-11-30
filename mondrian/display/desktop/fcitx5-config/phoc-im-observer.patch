@@ -61,32 +61,7 @@
  handle_im_destroy (struct wl_listener *listener, void *data)
  {
    PhocInputMethodRelay *relay = wl_container_of (listener, relay, input_method_destroy);
-@@ -182,6 +219,24 @@
-   wl_list_remove (&relay->input_method_destroy.link);
-   wl_list_remove (&relay->input_method_commit.link);
-   wl_list_remove (&relay->input_method_grab_keyboard.link);
-+
-+  /* Promote a state-only observer (e.g. the OSK) so focus tracking survives
-+   * the primary input method going away. */
-+  if (!wl_list_empty (&relay->observers)) {
-+    PhocImObserver *obs = wl_container_of (relay->observers.next, obs, link);
-+    struct wlr_input_method_v2 *im = obs->input_method;
-+
-+    wl_list_remove (&obs->link);
-+    wl_list_remove (&obs->destroy.link);
-+    g_free (obs);
-+    relay_set_primary_input_method (relay, im);
-+
-+    PhocTextInput *ti = relay_get_focusable_text_input (relay);
-+    if (ti) {
-+      wlr_text_input_v3_send_enter (ti->input, ti->pending_focused_surface);
-+      text_input_clear_pending_focused_surface (ti);
-+    }
-+  }
- }
- 
- 
-@@ -195,14 +250,10 @@
+@@ -195,14 +232,10 @@
  
  
  static void
@@ -104,7 +79,7 @@
    if (!text_input_is_focused (input)) {
      /* Don't let input method know about events from unfocused surfaces. */
      return;
-@@ -225,6 +276,20 @@
+@@ -225,6 +258,20 @@
    /* TODO: pass intent, display popup size */
  }
  
@@ -125,7 +100,7 @@
  
  static void
  handle_text_input_enable (struct wl_listener *listener, void *data)
-@@ -243,6 +308,11 @@
+@@ -243,6 +290,11 @@
      return;
  
    wlr_input_method_v2_send_activate (relay->input_method);
@@ -137,7 +112,7 @@
    relay_send_im_done (relay, text_input->input);
  
    elevate_osk (text_input->input->focused_surface);
-@@ -281,6 +351,11 @@
+@@ -281,6 +333,11 @@
      return;
  
    wlr_input_method_v2_send_deactivate (relay->input_method);
@@ -149,7 +124,7 @@
    relay_send_im_done (relay, text_input->input);
  }
  
-@@ -431,22 +506,27 @@
+@@ -431,22 +488,27 @@
    }
  
    if (relay->input_method != NULL) {
@@ -189,7 +164,7 @@
  
    PhocTextInput *text_input = relay_get_focusable_text_input (relay);
    if (text_input) {
-@@ -464,6 +544,7 @@
+@@ -464,6 +526,7 @@
    g_assert (PHOC_IS_SEAT (seat));
    relay->seat = seat;
    wl_list_init (&relay->text_inputs);
@@ -197,7 +172,7 @@
  
    relay->text_input_new.notify = relay_handle_new_text_input;
    wl_signal_add (&desktop->text_input->events.text_input, &relay->text_input_new);
-@@ -478,6 +559,13 @@
+@@ -478,6 +541,13 @@
  {
    wl_list_remove (&relay->text_input_new.link);
    wl_list_remove (&relay->input_method_new.link);

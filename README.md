@@ -6,8 +6,6 @@
 
 实机使用 Ubuntu B 槽，显示采用 ABL 保留的画面、simpledrm 与 Adreno FD730，已集成触控、Wi-Fi、蓝牙、基础音频和蜂窝数据。最新桌面配置增加横屏触控、2.5 倍缩放，以及 fcitx5 拼音与 squeekboard 协作。功能、验证范围和已知限制以各专题记录为准。
 
-中文输入方案仍在调整：输入法记录描述主输入法退出后不提升观察者，而当前仓库的 `phoc-im-observer.patch` 仍含提升逻辑，二者尚未对齐；请勿据此假定重连行为已复现。
-
 - [路线图](mondrian/ROADMAP.md) · [早期移植与开发记录](mondrian/README.md)
 - [显示与触控](mondrian/display/README.md) · [Phosh 桌面记录](mondrian/display/desktop/README.md) · [中文输入](mondrian/display/desktop/fcitx5-config/README.md)
 - [电源](mondrian/power/README.md) · [Wi-Fi](mondrian/wifi/README.md) · [蓝牙](mondrian/bluetooth/README.md) · [音频](mondrian/audio/README.md) · [蜂窝](mondrian/cellular/README.md)
