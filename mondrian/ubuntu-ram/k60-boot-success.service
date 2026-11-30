@@ -1,0 +1,9 @@
+[Unit]
+Description=Mark verified K60 Ubuntu slot B successfully booted
+After=multi-user.target mondrian-usb-network.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/k60-mark-slot-healthy
+TimeoutStartSec=45s
+RemainAfterExit=yes

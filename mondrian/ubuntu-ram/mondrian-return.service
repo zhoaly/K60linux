@@ -1,0 +1,6 @@
+[Unit]
+Description=Return from the Mondrian RAM boot to installed Android
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block reboot

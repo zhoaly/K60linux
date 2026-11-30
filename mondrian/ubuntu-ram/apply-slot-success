@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+disk=/dev/sde
+exec 9>/run/k60-slot-success.lock
+flock -n 9
+[[ $(findmnt -n -o SOURCE /) == /dev/sda38 ]]
+[[ $(findmnt -n -o FSTYPE /) == ext4 ]]
+[[ $(systemctl is-system-running) == running ]]
+[[ $(readlink -f /sys/class/block/sde) == */1d84000.*/* ]]
+[[ $(blockdev --getss "$disk") == 4096 && $(blockdev --getsize64 "$disk") == 2923429888 ]]
+[[ $(blockdev --getro "$disk") == 1 ]]
+grep -qxF PARTNAME=boot_b /sys/class/block/sde43/uevent
+sha256sum -c SHA256SUMS
+
+read_regions() {
+    dd if="$disk" of=main.raw bs=32768 count=1 iflag=fullblock status=none
+    dd if="$disk" of=backup.raw bs=32768 skip=89215 count=1 iflag=fullblock status=none
+}
+write_sectors() {
+    local version=$1 name lba
+    while read -r name lba; do
+        dd if="$version-$name.bin" of="$disk" bs=4096 seek="$lba" count=1 conv=notrunc,fsync status=none || return
+    done < sectors.txt
+}
+read_regions
+sha256sum -c before-regions.sha256
+rollback=0
+finish() {
+    local result=$?
+    trap - EXIT
+    if (( rollback )); then
+        if write_sectors before && read_regions && sha256sum -c before-regions.sha256; then
+            echo SLOT_GPT_ROLLBACK_OK=1
+        else
+            echo SLOT_GPT_ROLLBACK_FAILED=1
+        fi
+    fi
+    blockdev --setro "$disk" || exit 1
+    exit "$result"
+}
+trap finish EXIT
+blockdev --setrw "$disk"
+rollback=1
+write_sectors after
+read_regions
+sha256sum -c after-regions.sha256
+rollback=0
+echo BOOT_B_SUCCESS_BIT_WRITTEN=1

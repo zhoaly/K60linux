@@ -1,0 +1,153 @@
+--- a/include/drm/drm_mipi_dsi.h
++++ b/include/drm/drm_mipi_dsi.h
+@@ -269,6 +269,9 @@
+ devm_mipi_dsi_device_register_full(struct device *dev, struct mipi_dsi_host *host,
+ 				   const struct mipi_dsi_device_info *info);
+ struct mipi_dsi_device *of_find_mipi_dsi_device_by_node(struct device_node *np);
++
++/* Temporary Mondrian probe for the downstream LP-11 startup sequence. */
++int m11a_probe_panel_power(struct device_node *host_node, bool enable);
+ int mipi_dsi_attach(struct mipi_dsi_device *dsi);
+ int mipi_dsi_detach(struct mipi_dsi_device *dsi);
+ int devm_mipi_dsi_attach(struct device *dev, struct mipi_dsi_device *dsi);
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
+@@ -27,6 +27,7 @@
+ 	struct drm_dsc_config dsc;
+ 	struct gpio_desc *reset;
+ 	struct regulator_bulk_data supplies[3];
++	bool supplies_enabled;
+ };
+ 
+ static int m11a_send(struct m11a_panel *ctx, const struct m11a_command *cmds, size_t count)
+@@ -59,19 +60,62 @@
+ 	}
+ }
+ 
++static void m11a_release_supplies(struct m11a_panel *ctx)
++{
++	if (!ctx->supplies_enabled)
++		return;
++
++	m11a_power_off(ctx, ARRAY_SIZE(ctx->supplies));
++	ctx->supplies_enabled = false;
++}
++
++int m11a_probe_panel_power(struct device_node *host_node, bool enable)
++{
++	static const int delay_ms[] = { 20, 30, 15 };
++	struct device_node *panel_node;
++	struct drm_panel *panel;
++	struct m11a_panel *ctx;
++	int enabled, ret;
++
++	panel_node = of_get_compatible_child(host_node, "xiaomi,m11a-42-02-0a");
++	if (!panel_node)
++		return 0;
++	panel = of_drm_find_panel(panel_node);
++	of_node_put(panel_node);
++	if (IS_ERR(panel))
++		return PTR_ERR(panel);
++
++	ctx = container_of(panel, struct m11a_panel, panel);
++	if (!enable) {
++		m11a_release_supplies(ctx);
++		return 0;
++	}
++	if (ctx->supplies_enabled)
++		return 0;
++
++	for (enabled = 0; enabled < ARRAY_SIZE(ctx->supplies); enabled++) {
++		ret = regulator_enable(ctx->supplies[enabled].consumer);
++		if (ret) {
++			m11a_power_off(ctx, enabled);
++			return ret;
++		}
++		msleep(delay_ms[enabled]);
++	}
++	ctx->supplies_enabled = true;
++	dev_info(&ctx->dsi->dev, "M11A POWER panel supplies enabled before D-PHY\n");
++	return 0;
++}
++
+ static int m11a_prepare(struct drm_panel *panel)
+ {
+ 	struct m11a_panel *ctx = container_of(panel, struct m11a_panel, panel);
+ 	struct drm_dsc_picture_parameter_set pps;
+-	static const int delay_ms[] = { 20, 30, 15 };
+-	int enabled, ret;
+-
+-	for (enabled = 0; enabled < ARRAY_SIZE(ctx->supplies); enabled++) {
+-		ret = regulator_enable(ctx->supplies[enabled].consumer);
+-		if (ret)
+-			goto err;
+-		msleep(delay_ms[enabled]);
+-	}
++	int ret;
++
++	if (!ctx->supplies_enabled)
++		return -EIO;
++
++	dev_info(&ctx->dsi->dev, "M11A POWER panel reset begins\n");
+ 	gpiod_set_value_cansleep(ctx->reset, 0);
+ 	usleep_range(11000, 12000);
+ 	gpiod_set_value_cansleep(ctx->reset, 1);
+@@ -92,7 +136,7 @@
+ 		goto err;
+ 	return 0;
+ err:
+-	m11a_power_off(ctx, enabled);
++	m11a_release_supplies(ctx);
+ 	return ret;
+ }
+ 
+@@ -141,7 +185,7 @@
+ 	struct m11a_panel *ctx = container_of(panel, struct m11a_panel, panel);
+ 
+ 	m11a_send(ctx, m11a_off, ARRAY_SIZE(m11a_off));
+-	m11a_power_off(ctx, ARRAY_SIZE(ctx->supplies));
++	m11a_release_supplies(ctx);
+ 	return 0;
+ }
+ 
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+@@ -220,9 +220,14 @@
+ 
+ 	DBG("id=%d", id);
+ 
++	ret = m11a_probe_panel_power(host->dev->of_node, true);
++	if (ret)
++		return ret;
++
+ 	ret = dsi_mgr_phy_enable(id, phy_shared_timings);
+ 	if (ret)
+ 		goto phy_en_fail;
++	dev_info(host->dev, "DSI POWER D-PHY enabled\n");
+ 
+ 	ret = msm_dsi_host_power_on(host, &phy_shared_timings[id], is_bonded_dsi, msm_dsi->phy);
+ 	if (ret) {
+@@ -255,6 +260,7 @@
+ host_on_fail:
+ 	dsi_mgr_phy_disable(id);
+ phy_en_fail:
++	m11a_probe_panel_power(host->dev->of_node, false);
+ 	return ret;
+ }
+ 
+@@ -273,6 +279,7 @@
+ 	}
+ 	msm_dsi_host_power_off(host);
+ 	dsi_mgr_phy_disable(id);
++	m11a_probe_panel_power(host->dev->of_node, false);
+ }
+ 
+ static void dsi_mgr_bridge_pre_enable(struct drm_bridge *bridge)
+@@ -380,6 +387,7 @@
+ 
+ disable_phy:
+ 	dsi_mgr_phy_disable(id);
++	m11a_probe_panel_power(host->dev->of_node, false);
+ }
+ 
+ static void dsi_mgr_bridge_mode_set(struct drm_bridge *bridge,

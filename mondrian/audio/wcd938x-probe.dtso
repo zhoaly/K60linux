@@ -1,0 +1,74 @@
+/dts-v1/;
+/plugin/;
+
+/* Stock Mondrian uses GPIO43 and the 1.8 V PM8350 rail for WCD938x. */
+&{/} {
+	wcd938x: audio-codec {
+		compatible = "qcom,wcd9385-codec";
+		pinctrl-0 = <&wcd_reset>;
+		pinctrl-names = "default";
+		reset-gpios = <&tlmm 43 1>;
+		vdd-buck-supply = <&vreg_s10b>;
+		vdd-rxtx-supply = <&vreg_s10b>;
+		vdd-io-supply = <&vreg_s10b>;
+		vdd-mic-bias-supply = <&mic_bob>;
+		qcom,micbias1-microvolt = <2750000>;
+		qcom,micbias2-microvolt = <2750000>;
+		qcom,micbias3-microvolt = <2750000>;
+		qcom,micbias4-microvolt = <2750000>;
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+		#sound-dai-cells = <1>;
+	};
+};
+
+&pm8350c_regulators {
+	mic_bob: bob {
+		regulator-name = "wcd-micbias-supply";
+		regulator-min-microvolt = <3008000>;
+		regulator-max-microvolt = <3960000>;
+		regulator-initial-mode = <2>; /* RPMH_REGULATOR_MODE_AUTO */
+	};
+};
+
+&tlmm {
+	wcd_reset: wcd-reset-state {
+		pins = "gpio43";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-disable;
+		output-low;
+	};
+};
+
+&{/soc@0/pinctrl@3440000} {
+	status = "okay";
+};
+
+&{/soc@0/codec@33f0000} {
+	status = "okay";
+};
+
+&{/soc@0/soundwire@3210000} {
+	#address-cells = <2>;
+	#size-cells = <0>;
+	status = "okay";
+
+	wcd_rx: codec@0,4 {
+		compatible = "sdw20217010d00";
+		reg = <0 4>;
+		qcom,rx-port-mapping = <1 2 3 4 5>;
+	};
+};
+
+&{/soc@0/soundwire@33b0000} {
+	#address-cells = <2>;
+	#size-cells = <0>;
+	status = "okay";
+
+	wcd_tx: codec@0,3 {
+		compatible = "sdw20217010d00";
+		reg = <0 3>;
+		qcom,tx-port-mapping = <1 1 2 3>;
+	};
+};

@@ -1,0 +1,26 @@
+#!/bin/busybox sh
+set -eu
+
+disk=/dev/sda
+root=/dev/sda38
+partition=/sys/class/block/sda38
+[[ $(busybox readlink -f /sys/class/block/sda) == */1d84000.*/* ]]
+[[ $(busybox blockdev --getss "$disk") == 4096 ]]
+[[ -b "$root" && $(busybox cat "$partition/start") == 92033024 ]]
+[[ $(busybox cat "$partition/size") == 401821656 ]]
+busybox grep -qxF PARTNAME=ubuntu_root "$partition/uevent"
+mount -t ext4 -o ro,noload "$root" /newroot
+busybox grep -qxF 'PARTUUID=44a5012e-f542-5877-9b43-d4a23714ffc2 / ext4 defaults 0 1' /newroot/etc/fstab
+test -x /newroot/usr/lib/systemd/systemd
+busybox umount /newroot
+
+busybox blockdev --setrw "$disk"
+for node in /dev/sda[0-9]*; do
+    if [ "$node" != "$root" ]; then busybox blockdev --setro "$node"; fi
+done
+mount -t ext4 "$root" /newroot
+mount -t tmpfs -o mode=0755 tmpfs /newroot/run
+if [ ! -f /k60-no-return-timer ]; then
+    mkdir -p /newroot/run/systemd/system/timers.target.wants
+    ln -s /etc/systemd/system/mondrian-return.timer /newroot/run/systemd/system/timers.target.wants/mondrian-return.timer
+fi

@@ -1,0 +1,17 @@
+[Unit]
+Description=Connect Mondrian Wi-Fi to the saved network
+Requires=k60-wifi-radio.service
+Wants=systemd-networkd.service
+After=k60-wifi-radio.service
+ConditionPathExists=/var/lib/k60-wifi/wpa.conf
+
+[Service]
+Type=exec
+RuntimeDirectory=k60-wifi-supplicant
+RuntimeDirectoryMode=0700
+Environment=LD_LIBRARY_PATH=/run/k60-wifi/usr/lib/aarch64-linux-gnu
+ExecStart=/run/k60-wifi/usr/sbin/wpa_supplicant -i wlp1s0 -D nl80211 -c /var/lib/k60-wifi/wpa.conf
+StandardOutput=null
+StandardError=null
+Restart=on-failure
+RestartSec=3s

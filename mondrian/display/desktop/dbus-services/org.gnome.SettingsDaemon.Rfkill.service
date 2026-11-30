@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.gnome.SettingsDaemon.Rfkill
+Exec=/usr/libexec/gsd-rfkill

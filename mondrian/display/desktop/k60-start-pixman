@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+export WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=pixman
+unset WLR_RENDER_DRM_DEVICE
+echo pixman > /run/k60-phosh-render/renderer
+shell_cpus=$(/usr/bin/awk '/^Cpus_allowed_list:/ { print $2 }' "/proc/$$/status")
+
+# Target only Phoc after dbus-run-session creates it. A systemd
+# ExecStartPost reopening tty7 can hang up the desktop's controlling TTY.
+/usr/local/libexec/k60-phoc-prime-core "$$" &
+exec /usr/bin/setpriv --ambient-caps=-all --inh-caps=-all \
+    /usr/bin/dbus-run-session -- /usr/bin/phoc -v -S \
+    -C /usr/local/share/k60/desktop/phoc.ini \
+    -E "/usr/bin/taskset -c $shell_cpus /usr/local/share/k60/desktop/start-phosh.sh"

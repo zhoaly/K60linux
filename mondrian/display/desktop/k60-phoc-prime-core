@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+# Mondrian policy7 controls the single Cortex-X2 core.
+core=$(cat /sys/devices/system/cpu/cpufreq/policy7/affected_cpus)
+[ "$core" = 7 ]
+parent=${1:?missing Phosh service main PID}
+
+# The service's dbus-run-session starts Phoc as a direct child.
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if pid=$(/usr/bin/pgrep -P "$parent" -x phoc) &&
+       [ "/proc/$pid/exe" -ef /usr/bin/phoc ]; then
+        exec /usr/bin/taskset -pc "$core" "$pid"
+    fi
+    sleep 0.2
+done
+
+echo "K60: Phoc did not start under service PID $parent" >&2
+exit 1

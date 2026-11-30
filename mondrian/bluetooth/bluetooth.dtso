@@ -1,0 +1,76 @@
+/dts-v1/;
+/plugin/;
+
+/* Mondrian stock SE20 wiring, with Wi-Fi and Bluetooth on one WCN6855 PMU. */
+&{/} {
+	aliases {
+		serial1 = "/soc@0/geniqup@8c0000/serial@894000";
+	};
+};
+
+&{/soc@0/geniqup@8c0000} {
+	status = "okay";
+};
+
+&{/soc@0/geniqup@8c0000/serial@894000} {
+	pinctrl-0 = <&bt_uart_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,wcn6855-bt";
+		firmware-name = "mondrian/hpnv21", "mondrian/hpbtfw21.tlv";
+
+		vddrfacmn-supply = <&wcn_rfa_common>;
+		vddaon-supply = <&wcn_aon>;
+		vddwlcx-supply = <&wcn_wlan_cx>;
+		vddwlmx-supply = <&wcn_wlan_mx>;
+		vddbtcmx-supply = <&wcn_bt_cmx>;
+		vddrfa0p8-supply = <&wcn_rfa_0p8>;
+		vddrfa1p2-supply = <&wcn_rfa_1p2>;
+		vddrfa1p7-supply = <&wcn_rfa_1p7>;
+	};
+};
+
+&{/wcn6855-pmu} {
+	pinctrl-0 = <&wlan_enable>, <&xo_clk>, <&bt_enable>;
+	bt-enable-gpios = <&tlmm 81 0>;
+	swctrl-gpios = <&tlmm 82 0>;
+
+	regulators {
+		wcn_bt_cmx: ldo4 {
+			regulator-name = "wcn-bt-cmx";
+		};
+	};
+};
+
+&tlmm {
+	bt_enable: bt-enable-state {
+		pins = "gpio81";
+		function = "gpio";
+		drive-strength = <16>;
+		output-low;
+		bias-pull-down;
+	};
+
+	bt_uart_default: bt-uart-default-state {
+		cts-rx-pins {
+			pins = "gpio76", "gpio79";
+			function = "qup20";
+			drive-strength = <2>;
+			bias-disable;
+		};
+		rts-pins {
+			pins = "gpio77";
+			function = "qup20";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+		tx-pins {
+			pins = "gpio78";
+			function = "qup20";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+};

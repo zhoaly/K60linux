@@ -1,0 +1,13 @@
+[Unit]
+Description=Redmi K60 Phosh ABL refresh and power key
+BindsTo=k60-phosh.service
+After=k60-phosh.service k60-abl-display.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+Restart=on-failure
+RestartSec=2s
+ExecStart=/usr/bin/python3 -u /usr/local/libexec/k60-abl-display/control.py desktop-listen
+ExecStopPost=/usr/bin/python3 -u /usr/local/libexec/k60-abl-display/control.py terminal

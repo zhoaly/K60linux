@@ -1,0 +1,21 @@
+[Unit]
+Description=Mondrian USB debug shell
+After=systemd-udevd.service
+ConditionPathExists=/dev/ttyGS0
+
+[Service]
+Type=simple
+ExecStart=-/bin/bash -i
+Environment=TERM=dumb
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyGS0
+TTYReset=yes
+KillSignal=SIGHUP
+TimeoutStopSec=5s
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

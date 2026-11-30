@@ -1,0 +1,26 @@
+[Unit]
+Description=Redmi K60 ABL display power-key control
+Wants=systemd-logind.service
+After=systemd-logind.service
+ConditionPathExists=/sys/class/graphics/fb0/name
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key --mode=block --who=K60-ABL-display --why=Screen-power-key /usr/bin/python3 -u /usr/local/libexec/k60-abl-display/control.py listen
+ExecStopPost=/usr/bin/python3 -u /usr/local/libexec/k60-abl-display/control.py stop
+RuntimeDirectory=k60-abl-display
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_SYS_RAWIO
+DevicePolicy=closed
+DeviceAllow=/dev/mem rw
+DeviceAllow=char-input r
+
+[Install]
+WantedBy=multi-user.target

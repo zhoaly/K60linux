@@ -1,0 +1,67 @@
+Mondrian test for trigger-time AW88261 startup.
+Technique based on Vladyslav Tymoshchuk's AW88261 trigger series.
+https://lore.kernel.org/r/20261014120000.aw88261-trigger-v1-1-tvlad744@gmail.com
+
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -872,7 +872,40 @@
+ 	return 0;
+ }
+ 
++static int aw88261_playback_startup(struct snd_pcm_substream *substream,
++				    struct snd_soc_dai *dai)
++{
++	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(dai->component);
++
++	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
++		aw88261->start_at_trigger = substream->pcm->nonatomic &&
++					   of_machine_is_compatible("xiaomi,mondrian");
++
++	return 0;
++}
++
++static int aw88261_playback_mute(struct snd_soc_dai *dai, int mute, int stream)
++{
++	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(dai->component);
++
++	if (!aw88261->start_at_trigger)
++		return 0;
++
++	mutex_lock(&aw88261->lock);
++	if (mute)
++		aw88261_dev_stop(aw88261->aw_pa);
++	else
++		aw88261_start(aw88261);
++	mutex_unlock(&aw88261->lock);
++
++	return 0;
++}
++
+ static const struct snd_soc_dai_ops aw88261_dai_ops = {
++	.startup = aw88261_playback_startup,
++	.mute_stream = aw88261_playback_mute,
++	.mute_unmute_on_trigger = true,
++	.no_capture_mute = true,
+ 	.set_fmt = aw88261_set_fmt,
+ 	.hw_params = aw88261_hw_params,
+ 	.set_tdm_slot = aw88261_set_tdm_slot,
+@@ -1049,7 +1082,8 @@
+ 	mutex_lock(&aw88261->lock);
+ 	switch (event) {
+ 	case SND_SOC_DAPM_PRE_PMU:
+-		aw88261_start(aw88261);
++		if (!aw88261->start_at_trigger)
++			aw88261_start(aw88261);
+ 		break;
+ 	case SND_SOC_DAPM_POST_PMD:
+ 		aw88261_dev_stop(aw88261->aw_pa);
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -607,6 +607,7 @@
+ 	unsigned int rxr_slotvld_mask;
+ 
+ 	bool phase_sync;
++	bool start_at_trigger;
+ };
+ 
+ #endif

@@ -1,0 +1,63 @@
+--- a/drivers/gpu/drm/sysfb/simpledrm.c
++++ b/drivers/gpu/drm/sysfb/simpledrm.c
+@@ -230,8 +230,11 @@
+  * Simple Framebuffer device
+  */
+ 
++struct k60_abl90;
++
+ struct simpledrm_device {
+ 	struct drm_sysfb_device sysfb;
++	struct k60_abl90 *k60_abl;
+ 
+ 	/* clocks */
+ #if defined CONFIG_OF && defined CONFIG_COMMON_CLK
+@@ -574,6 +577,8 @@
+ /*
+  * Modesetting
+  */
++
++#include "k60-abl90.h"
+ 
+ static const u64 simpledrm_primary_plane_format_modifiers[] = {
+ 	DRM_SYSFB_PLANE_FORMAT_MODIFIERS,
+@@ -789,6 +794,10 @@
+ 	 * Modesetting
+ 	 */
+ 
++	ret = k60_abl_init(sdev, pdev, mem);
++	if (ret)
++		drm_warn(dev, "Mondrian ABL 90 Hz setup unavailable: %d\n", ret);
++
+ 	ret = drmm_mode_config_init(dev);
+ 	if (ret)
+ 		return ERR_PTR(ret);
+@@ -802,6 +811,8 @@
+ 	dev->mode_config.max_height = max_height;
+ 	dev->mode_config.preferred_depth = format->depth;
+ 	dev->mode_config.funcs = &simpledrm_mode_config_funcs;
++	if (sdev->k60_abl)
++		dev->mode_config.helper_private = &k60_mode_config_helpers;
+ 
+ 	/* Primary plane */
+ 
+@@ -825,7 +836,8 @@
+ 					&simpledrm_crtc_funcs, NULL);
+ 	if (ret)
+ 		return ERR_PTR(ret);
+-	drm_crtc_helper_add(crtc, &simpledrm_crtc_helper_funcs);
++	drm_crtc_helper_add(crtc, sdev->k60_abl ? &k60_crtc_helpers :
++			    &simpledrm_crtc_helper_funcs);
+ 
+ 	/* Encoder */
+ 
+@@ -843,7 +855,8 @@
+ 				 DRM_MODE_CONNECTOR_Unknown);
+ 	if (ret)
+ 		return ERR_PTR(ret);
+-	drm_connector_helper_add(connector, &simpledrm_connector_helper_funcs);
++	drm_connector_helper_add(connector, sdev->k60_abl ? &k60_connector_helpers :
++				 &simpledrm_connector_helper_funcs);
+ 	drm_connector_set_panel_orientation_with_quirk(connector,
+ 						       DRM_MODE_PANEL_ORIENTATION_UNKNOWN,
+ 						       width, height);

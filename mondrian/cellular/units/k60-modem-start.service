@@ -1,0 +1,13 @@
+[Unit]
+Description=Start K60 modem remoteproc
+Requires=k60-cellular-modules.service rmtfs.service tqftpserv.service
+After=k60-cellular-modules.service rmtfs.service tqftpserv.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+ExecStart=/bin/sh -ec 'for d in /sys/class/remoteproc/*; do if [ "$(cat "$d/name")" = modem ]; then printf start > "$d/state"; exit 0; fi; done; exit 1'
+
+[Install]
+WantedBy=multi-user.target

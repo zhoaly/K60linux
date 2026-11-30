@@ -1,0 +1,6 @@
+phosh=0.54.0-1
+phoc=0.54.0-1
+udev=259.9-0ubuntu0.1
+seatd=0.9.2-2
+kbd=2.7.1-2ubuntu2
+gnome-settings-daemon-common=50.0-1ubuntu1

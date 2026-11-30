@@ -1,0 +1,120 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+cd /root/k60-install
+disk=/dev/sda
+root=/dev/sda38
+userdata=/dev/sda37
+metadata=/dev/sda17
+root_uuid=44a5012e-f542-5877-9b43-d4a23714ffc2
+root_bytes=205732687872
+mount_dir=/mnt/ubuntu-root
+exec 9>/run/k60-internal-install.lock
+flock -n 9
+
+segments() {
+    local action=$1 variant=$2 name start count
+    while read -r name start count; do
+        local payload="$variant-$name.bin"
+        if [[ $action == write ]]; then
+            dd if="$payload" of="$disk" bs=4096 seek="$start" count="$count" conv=notrunc,fsync status=none
+        else
+            dd if="$disk" bs=4096 skip="$start" count="$count" iflag=fullblock status=none |
+                cmp - "$payload"
+        fi
+    done <<'EOF'
+backup-entries 61731835 2
+backup-header 61731839 1
+main-entries 2 2
+main-header 1 1
+EOF
+}
+
+check_partition() {
+    local node=$1 name=$2 start=$3 size=$4
+    local sys=/sys/class/block/${node##*/}
+    [[ -b $node && $(cat "$sys/start") == "$start" && $(cat "$sys/size") == "$size" ]]
+    grep -qxF "PARTNAME=$name" "$sys/uevent"
+}
+
+[[ $(findmnt -n -o FSTYPE /) == tmpfs ]]
+[[ $(readlink -f /sys/class/block/sda) == */1d84000.*/* ]]
+[[ $(blockdev --getss "$disk") == 4096 && $(blockdev --getsize64 "$disk") == 252853616640 ]]
+[[ $(blockdev --getro "$disk") == 1 ]]
+if findmnt -rn -o SOURCE | grep -qE '^/dev/(sd|dm-|mapper/)'; then
+    echo 'Unexpected mounted block device'
+    exit 1
+fi
+check_partition "$userdata" userdata 24924160 468930520
+check_partition "$metadata" metadata 131072 32768
+[[ ! -e $root ]]
+sha256sum -c rootfs.sha256
+if [[ -x ./busybox ]]; then
+    decoder=(./busybox xzcat)
+else
+    decoder=(xz -dc)
+fi
+"${decoder[@]}" rootfs.tar.xz | tar -tf - > /run/k60-rootfs.files
+grep -qxF './usr/lib/systemd/systemd' /run/k60-rootfs.files
+awk '/^SHA256 / && $3 ~ /-(main|backup)-(header|entries)\.bin$/ {print $2 "  " $3}' gpt-plan.txt > /run/k60-gpt.sha256
+[[ $(wc -l </run/k60-gpt.sha256) == 8 ]]
+sha256sum -c /run/k60-gpt.sha256
+segments verify original
+systemctl stop mondrian-return.timer
+
+rollback=0
+on_failure() {
+    local code=$?
+    trap - EXIT
+    if mountpoint -q "$mount_dir"; then umount "$mount_dir" || :; fi
+    if (( code != 0 && rollback == 1 )); then
+        if segments write original && segments verify original && blockdev --rereadpt "$disk"; then
+            echo GPT_ROLLBACK_VERIFIED=1
+        else
+            echo GPT_ROLLBACK_FAILED=1
+        fi
+    fi
+    blockdev --setro "$disk" || :
+    if (( code != 0 )); then echo "INSTALL_FAILED=$code"; fi
+    exit "$code"
+}
+trap on_failure EXIT
+blockdev --setrw "$disk"
+rollback=1
+segments write proposed
+segments verify proposed
+blockdev --rereadpt "$disk"
+check_partition "$userdata" userdata 24924160 67108864
+check_partition "$root" ubuntu_root 92033024 401821656
+check_partition "$metadata" metadata 131072 32768
+[[ $(blkid -s PARTUUID -o value "$root") == "$root_uuid" ]]
+[[ $(blockdev --getsize64 "$root") == "$root_bytes" ]]
+for node in /dev/sda[0-9]*; do
+    case "$node" in "$root"|"$userdata"|"$metadata") ;; *) blockdev --setro "$node" ;; esac
+done
+echo GPT_INSTALLED_VERIFIED=1
+
+mkfs.ext4 -q -F -m 1 -E nodiscard -L ubuntu_root "$root"
+mkdir -p "$mount_dir"
+mount -t ext4 "$root" "$mount_dir"
+"${decoder[@]}" rootfs.tar.xz | tar -xpf - --numeric-owner -C "$mount_dir"
+test -x "$mount_dir/usr/lib/systemd/systemd"
+printf 'PARTUUID=%s / ext4 defaults 0 1\n' "$root_uuid" > "$mount_dir/etc/fstab"
+printf 'k60-ubuntu\n' > "$mount_dir/etc/hostname"
+rm -f "$mount_dir/etc/systemd/system/timers.target.wants/mondrian-return.timer"
+sync
+umount "$mount_dir"
+e2fsck -fn "$root"
+echo UBUNTU_ROOT_INSTALLED=1
+
+# Android fs_mgr formats wiped entries using the stock fstab and creates new keys.
+rollback=0
+dd if=/dev/zero of="$userdata" bs=1M count=16 conv=fsync status=none
+dd if=/dev/zero of="$metadata" bs=1M count=16 conv=fsync status=none
+cmp -n 16777216 "$userdata" /dev/zero
+cmp -n 16777216 "$metadata" /dev/zero
+segments verify proposed
+echo MIUI_USERDATA_RESET_READY=1
+blkid "$root"
+echo UFS_UBUNTU_RESULT=pass

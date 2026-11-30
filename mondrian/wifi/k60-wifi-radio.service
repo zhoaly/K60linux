@@ -1,0 +1,9 @@
+[Unit]
+Description=Initialize the Mondrian QCA6490 radio
+After=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/run/k60-wifi/start-radio-probe.sh bd_m11agf.elf /run/k60-wifi
+RemainAfterExit=yes
+TimeoutStartSec=55s

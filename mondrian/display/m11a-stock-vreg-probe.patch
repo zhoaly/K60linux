@@ -1,0 +1,57 @@
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+@@ -8,6 +8,7 @@
+ #include <linux/clk.h>
+ #include <linux/clk-provider.h>
+ #include <linux/iopoll.h>
++#include <linux/of.h>
+ 
+ #include "dsi_phy.h"
+ #include "dsi.xml.h"
+@@ -968,6 +969,7 @@
+ 	struct dsi_pll_7nm *pll = phy->pll_data;
+ 	void __iomem *base = phy->base;
+ 	bool less_than_1500_mhz;
++	bool mondrian_dphy0;
+ 	unsigned long flags;
+ 	u32 vreg_ctrl_0, vreg_ctrl_1, lane_ctrl0;
+ 	u32 glbl_pemph_ctrl_0;
+@@ -1117,6 +1119,21 @@
+ 	if (phy->cphy_mode)
+ 		writel(BIT(6), base + REG_DSI_7nm_PHY_CMN_GLBL_CTRL);
+ 
++	/*
++	 * The stock Mondrian device tree uses D-PHY v4.3.2. Isolate its
++	 * internal LDO codes from the other PHY settings in this probe.
++	 */
++	mondrian_dphy0 = !phy->cphy_mode && phy->id == 0 &&
++		(phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_3) &&
++		of_machine_is_compatible("xiaomi,mondrian");
++	if (mondrian_dphy0) {
++		dev_info(&phy->pdev->dev,
++			 "DSI VREG applying stock 4.3.2 codes, mainline defaults %02x/%02x\n",
++			 vreg_ctrl_0, vreg_ctrl_1);
++		vreg_ctrl_0 = 0x44;
++		vreg_ctrl_1 = 0x19;
++	}
++
+ 	/* Enable LDO */
+ 	writel(vreg_ctrl_0, base + REG_DSI_7nm_PHY_CMN_VREG_CTRL_0);
+ 	writel(vreg_ctrl_1, base + REG_DSI_7nm_PHY_CMN_VREG_CTRL_1);
+@@ -1187,6 +1204,16 @@
+ 	/* DSI lane settings */
+ 	dsi_phy_hw_v4_0_lane_settings(phy);
+ 
++	if (mondrian_dphy0)
++		dev_info(&phy->pdev->dev,
++			 "DSI VREG readback %02x/%02x rev0=%02x status=%02x lane0_lprx=%02x bitclk=%lu\n",
++			 readl(base + REG_DSI_7nm_PHY_CMN_VREG_CTRL_0),
++			 readl(base + REG_DSI_7nm_PHY_CMN_VREG_CTRL_1),
++			 readl(base + REG_DSI_7nm_PHY_CMN_REVISION_ID0),
++			 readl(base + REG_DSI_7nm_PHY_CMN_PHY_STATUS),
++			 readl(phy->lane_base + REG_DSI_7nm_PHY_LN_LPRX_CTRL(0)),
++			 clk_req->bitclk_rate);
++
+ 	DBG("DSI%d PHY enabled", phy->id);
+ 
+ 	return 0;

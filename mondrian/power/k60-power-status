@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+printf 'timestamp=%s\n' "$(date --iso-8601=seconds)"
+printf 'boot_id=%s\n' "$(cat /proc/sys/kernel/random/boot_id)"
+printf 'root=%s\n' "$(findmnt -n -o SOURCE,FSTYPE,OPTIONS /)"
+printf 'system_state=%s\n' "$(systemctl is-system-running 2>/dev/null || true)"
+printf '\n[power_supplies]\n'
+found=0
+for device in /sys/class/power_supply/*; do
+    [[ -e $device ]] || continue
+    found=1
+    printf 'device=%s\n' "${device##*/}"
+    for name in type online status health present capacity capacity_level charge_now charge_full charge_full_design charge_counter current_now current_max voltage_now voltage_max temp temp_ambient time_to_empty_now time_to_full_now; do
+        file=$device/$name
+        [[ -r $file ]] || continue
+        printf '%s=%s\n' "$name" "$(cat "$file" 2>/dev/null || true)"
+    done
+done
+((found)) || printf 'available=none\n'
+
+printf '\n[thermal_zones]\n'
+for zone in /sys/class/thermal/thermal_zone*; do
+    [[ -r $zone/temp ]] || continue
+    type=$(cat "$zone/type" 2>/dev/null || printf unknown)
+    temp=$(cat "$zone/temp" 2>/dev/null || printf unknown)
+    printf '%s type=%s temp_mC=%s mode=%s\n' "${zone##*/}" "$type" "$temp" "$(cat "$zone/mode" 2>/dev/null || printf unavailable)"
+    for trip in "$zone"/trip_point_*_temp; do
+        [[ -r $trip ]] || continue
+        index=${trip##*trip_point_}; index=${index%_temp}
+        trip_type=$(cat "$zone/trip_point_${index}_type" 2>/dev/null || printf unknown)
+        printf '  trip%s type=%s temp_mC=%s\n' "$index" "$trip_type" "$(cat "$trip" 2>/dev/null || printf unknown)"
+    done
+done
+
+printf '\n[cooling_devices]\n'
+for device in /sys/class/thermal/cooling_device*; do
+    [[ -r $device/cur_state ]] || continue
+    type=$(cat "$device/type" 2>/dev/null || printf unknown)
+    state=$(cat "$device/cur_state" 2>/dev/null || printf unknown)
+    max=$(cat "$device/max_state" 2>/dev/null || printf unknown)
+    printf '%s type=%s state=%s max_state=%s\n' "${device##*/}" "$type" "$state" "$max"
+done
+
+printf '\n[cpufreq]\n'
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+    [[ -d $policy ]] || continue
+    printf '%s cpus=%s governor=%s min_kHz=%s max_kHz=%s current_kHz=%s driver=%s\n' \
+        "${policy##*/}" \
+        "$(cat "$policy/related_cpus" 2>/dev/null || printf unknown)" \
+        "$(cat "$policy/scaling_governor" 2>/dev/null || printf unknown)" \
+        "$(cat "$policy/scaling_min_freq" 2>/dev/null || printf unknown)" \
+        "$(cat "$policy/scaling_max_freq" 2>/dev/null || printf unknown)" \
+        "$(cat "$policy/scaling_cur_freq" 2>/dev/null || printf unknown)" \
+        "$(cat "$policy/scaling_driver" 2>/dev/null || printf unknown)"
+done
+
+printf '\n[thermal_throttling]\n'
+if [[ -r /sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count ]]; then
+    for file in /sys/devices/system/cpu/cpu*/thermal_throttle/*_throttle_count; do
+        [[ -r $file ]] || continue
+        printf '%s=%s\n' "${file#/sys/devices/system/cpu/}" "$(cat "$file")"
+    done
+else
+    printf 'counters=unavailable\n'
+fi
+
+printf '\n[usb_and_ufs]\n'
+for device in /sys/class/net/usb0; do
+    [[ -e $device ]] || continue
+    printf 'usb0_state=%s\n' "$(cat "$device/operstate" 2>/dev/null || printf unknown)"
+done
+if [[ -b /dev/sde ]]; then
+    printf 'boot_lun_readonly=%s\n' "$(blockdev --getro /dev/sde 2>/dev/null || printf unknown)"
+fi

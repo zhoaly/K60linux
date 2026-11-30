@@ -1,0 +1,24 @@
+#!/bin/busybox sh
+set -eu
+
+for attempt in $(seq 1 30); do
+    count=0
+    for disk in /sys/block/sd*; do
+        [ -e "$disk" ] || continue
+        case "$(busybox readlink -f "$disk")" in
+            */1d84000.*/*) ;;
+            *) continue ;;
+        esac
+        node=/dev/${disk##*/}
+        [ -b "$node" ] || continue
+        busybox blockdev --setro "$node"
+        [ "$(busybox blockdev --getro "$node")" = 1 ]
+        count=$((count + 1))
+    done
+    if [ "$count" -eq 6 ]; then
+        printf '<6>mondrian-ubuntu: protected six UFS LUNs before switch_root\n' > /dev/kmsg
+        exit 0
+    fi
+    sleep 1
+done
+exit 1

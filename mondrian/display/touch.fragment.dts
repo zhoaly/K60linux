@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	m11a_touch_avdd: regulator-touch-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "m11a-touch-avdd";
+		/* The stock board only exposes a GPIO switch for this rail. */
+		gpio = <&tlmm 71 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&m11a_touch_avdd_en>;
+	};
+};
+
+&apps_rsc {
+	regulators-1 {
+		m11a_touch_vddio: ldo2 {
+			regulator-name = "m11a-touch-vddio";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+};
+
+&spi4 {
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "goodix,gt9916";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <21 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 20 GPIO_ACTIVE_LOW>;
+		avdd-supply = <&m11a_touch_avdd>;
+		vddio-supply = <&m11a_touch_vddio>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&m11a_touch_pins>;
+		/* touchscreen-size-* is exclusive; MIUI reports inclusive maxima. */
+		touchscreen-size-x = <14401>;
+		touchscreen-size-y = <32001>;
+	};
+};
+
+&tlmm {
+	m11a_touch_pins: touchscreen-state {
+		pins = "gpio20", "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	m11a_touch_avdd_en: touchscreen-avdd-en-state {
+		pins = "gpio71";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};

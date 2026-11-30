@@ -1,0 +1,69 @@
+#!/bin/busybox sh
+
+export PATH=/bin
+
+fail() {
+    printf '<3>mondrian-ubuntu: %s\n' "$*" > /dev/kmsg
+    sleep 5
+    reboot -f
+    while :; do sleep 30; done
+}
+
+mount -t devtmpfs devtmpfs /dev || fail 'devtmpfs mount failed'
+mount -t proc proc /proc || fail 'proc mount failed'
+printf '15\n' > /proc/sys/kernel/panic
+mount -t sysfs sysfs /sys || fail 'sysfs mount failed'
+mount -t configfs configfs /sys/kernel/config || fail 'configfs mount failed'
+
+start_gadget() {
+    gadget=/sys/kernel/config/usb_gadget/mondrian-ubuntu
+    mkdir "$gadget" && cd "$gadget" || return 1
+    printf '0x1d6b\n' > idVendor || return 1
+    printf '0x0104\n' > idProduct || return 1
+    printf '0xef\n' > bDeviceClass || return 1
+    printf '0x02\n' > bDeviceSubClass || return 1
+    printf '0x01\n' > bDeviceProtocol || return 1
+    mkdir strings/0x409 configs/c.1 functions/acm.usb0 functions/ncm.usb0 || return 1
+    printf 'k60-ubuntu-ram1\n' > strings/0x409/serialnumber || return 1
+    printf 'Mondrian Ubuntu USB\n' > strings/0x409/product || return 1
+    printf '02:60:00:00:00:01\n' > functions/ncm.usb0/dev_addr || return 1
+    printf '02:60:00:00:00:02\n' > functions/ncm.usb0/host_addr || return 1
+    ln -s "$gadget/functions/acm.usb0" configs/c.1/ || return 1
+    ln -s "$gadget/functions/ncm.usb0" configs/c.1/ || return 1
+    for _ in $(seq 1 15); do
+        for udc in /sys/class/udc/*; do
+            if [ -e "$udc" ] && printf '%s\n' "${udc##*/}" > UDC; then
+                cd / || return 1
+                return 0
+            fi
+        done
+        sleep 1
+    done
+    return 1
+}
+
+start_gadget || fail 'USB ACM/NCM bind failed'
+if [ -x /ufs-read-only-guard ]; then
+    /ufs-read-only-guard || fail 'UFS read-only guard failed'
+fi
+if [ -x /k60-mount-root ]; then
+    /k60-mount-root || fail 'Mounting Ubuntu root partition failed'
+else
+    mount -t tmpfs -o mode=0755,size=768M tmpfs /newroot || fail 'tmpfs mount failed'
+    tar -xJf /ubuntu-rootfs.tar.xz -C /newroot || fail 'Ubuntu rootfs unpack failed'
+    printf 'k60-ubuntu-ram\n' > /newroot/etc/hostname || fail 'Setting hostname failed'
+fi
+[ -x /newroot/sbin/init ] || fail 'Ubuntu systemd not found'
+if [ -x /ufs-ubuntu-test ]; then
+    busybox mkdir -p /newroot/usr/local/sbin || fail 'Creating UFS test directory failed'
+    busybox cp -p /ufs-ubuntu-test /newroot/usr/local/sbin/mondrian-ufs-test || fail 'Installing UFS test failed'
+fi
+if [ -d /k60-install ]; then
+    busybox cp -a /k60-install /newroot/root/ || fail 'Staging installer files failed'
+    busybox mv /ubuntu-rootfs.tar.xz /newroot/root/k60-install/rootfs.tar.xz || fail 'Staging rootfs failed'
+    busybox cp -p /bin/busybox /newroot/root/k60-install/busybox || fail 'Staging XZ decoder failed'
+fi
+mount -o move /proc /newroot/proc || fail 'Moving proc failed'
+mount -o move /sys /newroot/sys || fail 'Moving sysfs failed'
+mount -o move /dev /newroot/dev || fail 'Moving devtmpfs failed'
+exec switch_root /newroot /sbin/init

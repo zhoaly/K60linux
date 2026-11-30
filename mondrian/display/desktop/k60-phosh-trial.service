@@ -1,0 +1,24 @@
+[Unit]
+Description=Redmi K60 manual Phosh trial
+Requisite=k60-abl-display.service
+After=k60-abl-display.service systemd-logind.service systemd-udevd.service
+
+[Service]
+Type=exec
+User=k60
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+Environment=XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Phosh:GNOME
+Environment=LIBSEAT_BACKEND=logind WLR_BACKENDS=drm,libinput WLR_RENDERER=pixman
+Environment=RUST_LOG=glycin=warn
+RuntimeMaxSec=240s
+TimeoutStopSec=10s
+ExecCondition=+/bin/sh -ec '/usr/bin/grep -qx simpledrmdrmfb /sys/class/graphics/fb0/name && /usr/bin/grep -qx tty1 /sys/class/tty/tty0/active && /usr/bin/systemctl is-enabled phosh.service | /usr/bin/grep -qx disabled'
+ExecStartPre=+/bin/sh -ec '/usr/bin/touch /run/k60-phosh-trial-vt7 && exec /usr/bin/chvt 7'
+ExecStart=/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all /usr/bin/dbus-run-session -- /usr/bin/phoc -v -S -C /usr/local/share/k60/desktop/phoc.ini -E "/usr/libexec/phosh --unlocked"
+ExecStopPost=+/bin/sh -ec 'if [ -f /run/k60-phosh-trial-vt7 ]; then /usr/bin/rm -f /run/k60-phosh-trial-vt7; if /usr/bin/grep -qx tty7 /sys/class/tty/tty0/active; then /usr/bin/chvt 1; fi; fi'

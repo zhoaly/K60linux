@@ -1,0 +1,35 @@
+[Unit]
+Description=Redmi K60 Phosh desktop
+Requisite=k60-abl-display.service
+Wants=k60-phosh-refresh.service
+Conflicts=k60-phosh-trial.service phosh.service
+After=k60-abl-display.service systemd-logind.service systemd-user-sessions.service systemd-udevd.service getty@tty1.service k60-phosh-trial.service phosh.service
+ConditionPathExists=/dev/tty7
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=k60
+PAMName=login
+WorkingDirectory=~
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=phosh XDG_CURRENT_DESKTOP=Phosh:GNOME
+Environment=LIBSEAT_BACKEND=logind WLR_BACKENDS=drm,libinput WLR_RENDERER=pixman
+Environment=RUST_LOG=glycin=warn
+TimeoutStopSec=10s
+Restart=on-failure
+RestartSec=2s
+ExecCondition=+/bin/sh -ec '/usr/bin/grep -qx simpledrmdrmfb /sys/class/graphics/fb0/name && /usr/bin/grep -qx tty1 /sys/class/tty/tty0/active && /usr/bin/systemctl is-enabled phosh.service | /usr/bin/grep -qx disabled'
+ExecStartPre=+/usr/bin/udevadm wait --timeout=15 /dev/dri/card0
+ExecStartPre=+/bin/sh -ec '/usr/bin/touch /run/k60-phosh-vt7 && exec /usr/bin/chvt 7'
+ExecStart=/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all /usr/bin/dbus-run-session -- /usr/bin/phoc -v -S -C /usr/local/share/k60/desktop/phoc.ini -E /usr/local/share/k60/desktop/start-phosh.sh
+ExecStopPost=+/bin/sh -ec 'if [ -f /run/k60-phosh-vt7 ]; then /usr/bin/rm -f /run/k60-phosh-vt7; if /usr/bin/grep -qx tty7 /sys/class/tty/tty0/active; then /usr/bin/chvt 1; fi; fi'
+
+[Install]
+WantedBy=graphical.target

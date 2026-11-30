@@ -1,0 +1,9 @@
+[Unit]
+Description=Finish the Mondrian RAM boot test after four minutes
+
+[Timer]
+OnBootSec=4min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

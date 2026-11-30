@@ -1,0 +1,14 @@
+/* Stock mondrian uses PMIC_RTR_ADSP_APPS and msm/adsp/charger_pd. */
+/ {
+	pmic-glink {
+		compatible = "qcom,sm8450-pmic-glink", "qcom,pmic-glink";
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+&remoteproc_adsp {
+	/* Files must be extracted from this phone's original modem partition. */
+	firmware-name = "qcom/sm8475/xiaomi/mondrian/adsp.mdt";
+	status = "okay";
+};

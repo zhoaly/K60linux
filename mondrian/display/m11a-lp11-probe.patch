@@ -1,0 +1,46 @@
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
+@@ -79,6 +79,7 @@
+ 	gpiod_set_value_cansleep(ctx->reset, 0);
+ 	usleep_range(11000, 12000);
+ 
++	dev_info(&ctx->dsi->dev, "M11A LP11 panel reset sequence finished\n");
+ 	ret = m11a_send(ctx, m11a_on, ARRAY_SIZE(m11a_on));
+ 	if (ret)
+ 		goto err;
+@@ -204,7 +205,8 @@
+ 
+ 	dsi->lanes = 4;
+ 	dsi->format = MIPI_DSI_FMT_RGB888;
+-	dsi->mode_flags = MIPI_DSI_MODE_LPM;
++	/* Stock M11A does not request a forced HS clock lane during LP-11 init. */
++	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
+ 	dsi->dsc = &ctx->dsc;
+ 	dsi->dsc_slices_per_packet = 2;
+ 	ctx->dsc.dsc_version_major = 1;
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2221,6 +2221,11 @@
+ 	cfg_hnd->ops->link_clk_enable(msm_host);
+ 
+ 	/* TODO: vote for bus bandwidth */
++	dev_info_ratelimited(&msm_host->pdev->dev,
++		"DSI LP11 before transfer request=%*phN lp=%u lane_ctrl=%08x lane_status=%08x\n",
++		(int)msg->tx_len, msg->tx_buf, !!(msg->flags & MIPI_DSI_MSG_USE_LPM),
++		dsi_read(msm_host, REG_DSI_LANE_CTRL),
++		dsi_read(msm_host, REG_DSI_LANE_STATUS));
+ 
+ 	if (!(msg->flags & MIPI_DSI_MSG_USE_LPM))
+ 		dsi_set_tx_power_mode(0, msm_host);
+@@ -2628,6 +2633,11 @@
+ 	dsi_timing_setup(msm_host, is_bonded_dsi);
+ 	dsi_sw_reset(msm_host);
+ 	dsi_ctrl_enable(msm_host, phy_shared_timings, phy);
++	dev_info(&msm_host->pdev->dev,
++		 "DSI LP11 host enabled lane_ctrl=%08x lane_status=%08x clk_status=%08x\n",
++		 dsi_read(msm_host, REG_DSI_LANE_CTRL),
++		 dsi_read(msm_host, REG_DSI_LANE_STATUS),
++		 dsi_read(msm_host, REG_DSI_CLK_STATUS));
+ 
+ 	msm_host->power_on = true;
+ 	mutex_unlock(&msm_host->dev_mutex);

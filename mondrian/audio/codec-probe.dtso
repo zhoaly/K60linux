@@ -1,0 +1,12 @@
+/dts-v1/;
+/plugin/;
+
+/* Mondrian stock SE15 is the control bus for both AW88261 amplifiers. */
+&{/soc@0/geniqup@8c0000} {
+	status = "okay";
+};
+
+&{/soc@0/geniqup@8c0000/i2c@880000} {
+	clock-frequency = <400000>;
+	status = "okay";
+};

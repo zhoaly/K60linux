@@ -1,0 +1,47 @@
+--- a/drivers/gpu/drm/sysfb/simpledrm.c
++++ b/drivers/gpu/drm/sysfb/simpledrm.c
+@@ -3,6 +3,7 @@
+ #include <linux/aperture.h>
+ #include <linux/clk.h>
+ #include <linux/minmax.h>
++#include <linux/moduleparam.h>
+ #include <linux/of_address.h>
+ #include <linux/of_clk.h>
+ #include <linux/of_reserved_mem.h>
+@@ -579,8 +580,35 @@
+ 	DRM_SYSFB_PLANE_FORMAT_MODIFIERS,
+ };
+ 
++/* Used only by the temporary Mondrian image with the matching DT flag. */
++static bool k60_full_copy;
++module_param_named(k60_full_copy, k60_full_copy, bool, 0644);
++MODULE_PARM_DESC(k60_full_copy, "Ignore primary plane damage in the Mondrian full-copy test");
++
++static int simpledrm_primary_plane_atomic_check(struct drm_plane *plane,
++					       struct drm_atomic_commit *commit)
++{
++	struct device_node *node = plane->dev->dev->of_node;
++	struct drm_plane_state *state;
++	int ret;
++
++	ret = drm_sysfb_plane_helper_atomic_check(plane, commit);
++	if (!ret && of_machine_is_compatible("xiaomi,mondrian") &&
++	    of_property_read_bool(node, "xiaomi,abl-full-copy-test")) {
++		state = drm_atomic_get_new_plane_state(commit, plane);
++		state->ignore_damage_clips = READ_ONCE(k60_full_copy);
++	}
++
++	return ret;
++}
++
+ static const struct drm_plane_helper_funcs simpledrm_primary_plane_helper_funcs = {
+-	DRM_SYSFB_PLANE_HELPER_FUNCS,
++	.begin_fb_access = drm_sysfb_plane_helper_begin_fb_access,
++	.end_fb_access = drm_gem_end_shadow_fb_access,
++	.atomic_check = simpledrm_primary_plane_atomic_check,
++	.atomic_update = drm_sysfb_plane_helper_atomic_update,
++	.atomic_disable = drm_sysfb_plane_helper_atomic_disable,
++	.get_scanout_buffer = drm_sysfb_plane_helper_get_scanout_buffer,
+ };
+ 
+ static const struct drm_plane_funcs simpledrm_primary_plane_funcs = {

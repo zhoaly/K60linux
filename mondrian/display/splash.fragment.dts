@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Diagnostic use of the original bootloader's reserved scanout buffer. */
+/ {
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer@b8000000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0xb8000000 0 0x01194000>;
+			width = <1440>;
+			height = <3200>;
+			stride = <5760>;
+			format = "x8r8g8b8";
+		};
+	};
+};
+
+/* Avoid resetting the active display clocks or controller. */
+&mdss {
+	status = "disabled";
+};
+
+&dispcc {
+	status = "disabled";
+};

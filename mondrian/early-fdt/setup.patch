@@ -1,0 +1,29 @@
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -167,19 +167,23 @@
+ 	}
+ }
+ 
++void *__init mondrian_early_fdt(const void *firmware);
++
+ static void __init setup_machine_fdt(phys_addr_t dt_phys)
+ {
+ 	int size = 0;
+ 	void *dt_virt = fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL);
++	void *mondrian;
+ 	const char *name;
+ 
+ 	if (dt_virt)
+ 		memblock_reserve(dt_phys, size);
+ 
+ 	/*
+ 	 * dt_virt is a fixmap address, hence __pa(dt_virt) can't be used.
+-	 * Pass dt_phys directly.
++	 * The replacement has a kernel image mapping and a known physical address.
+ 	 */
+-	if (!early_init_dt_scan(dt_virt, dt_phys)) {
++	mondrian = mondrian_early_fdt(dt_virt);
++	if (!mondrian || !early_init_dt_scan(mondrian, __pa_symbol(mondrian))) {
+ 		pr_crit("\n"
+ 			"Error: invalid device tree blob: PA=%pa, VA=%px, size=%d bytes\n"

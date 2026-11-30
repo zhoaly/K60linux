@@ -1,0 +1,13 @@
+[Unit]
+Description=Stage K60 modem firmware from read-only modem_a
+Requires=dev-disk-by\x2dpartlabel-modem_a.device
+After=dev-disk-by\x2dpartlabel-modem_a.device local-fs.target
+Before=k60-cellular-modules.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'd=/run/k60-cellular-src; mkdir -p "$d"; mount -t vfat -o ro,nodev,nosuid,noexec /dev/disk/by-partlabel/modem_a "$d"; cp -a "$d/image/modem.mdt" "$d"/image/modem.b* "$d/image/ipa_fws.mdt" "$d"/image/ipa_fws.b* "$d/image/modem_pr" /run/k60-wifi-fw/; umount "$d"; rmdir "$d"'
+
+[Install]
+WantedBy=multi-user.target

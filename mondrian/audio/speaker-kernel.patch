@@ -1,0 +1,110 @@
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -9,6 +9,8 @@
+ //
+ 
+ #include <linux/i2c.h>
++#include <linux/gpio/consumer.h>
++#include <linux/of.h>
+ #include <linux/firmware.h>
+ #include <linux/bitops.h>
+ #include <linux/regmap.h>
+@@ -31,6 +33,10 @@
+ static void aw88261_dev_set_volume(struct aw_device *aw_dev, unsigned int value)
+ {
+ 	unsigned int volume = min(value, (unsigned int)AW88261_MUTE_VOL);
++
++	/* The Mondrian trial does not yet run the stock speaker monitor. */
++	if (of_machine_is_compatible("xiaomi,mondrian"))
++		volume = max(volume, 42U * 8);
+ 
+ 	regmap_update_bits(aw_dev->regmap, AW88261_SYSCTRL2_REG,
+ 		~AW88261_VOL_MASK, DB_TO_REG_VAL(volume));
+@@ -527,8 +533,9 @@
+ 		goto sysst_check_fail;
+ 	}
+ 
+-	/* enable tx feedback */
+-	aw88261_dev_i2s_tx_enable(aw_dev, true);
++	/* The Mondrian trial uses playback slots only on the shared bus. */
++	if (!of_machine_is_compatible("xiaomi,mondrian"))
++		aw88261_dev_i2s_tx_enable(aw_dev, true);
+ 
+ 	if (aw88261->amppd_st)
+ 		aw88261_dev_amppd(aw_dev, true);
+@@ -825,7 +832,8 @@
+ 
+ 	switch (slot_width) {
+ 	case 16:
+-		aw88261->tdm_bck_value = AW88261_I2SBCK_32FS_VALUE;
++		aw88261->tdm_bck_value = slots == 4 ? AW88261_I2SBCK_64FS_VALUE :
++						    AW88261_I2SBCK_32FS_VALUE;
+ 		break;
+ 	case 20:
+ 	case 24:
+@@ -1291,6 +1299,7 @@
+ static int aw88261_i2c_probe(struct i2c_client *i2c)
+ {
+ 	struct aw88261 *aw88261;
++	struct gpio_desc *reset;
+ 	int ret;
+ 
+ 	if (!i2c_check_functionality(i2c->adapter, I2C_FUNC_I2C))
+@@ -1321,6 +1330,15 @@
+ 		return dev_err_probe(&i2c->dev, ret, "failed to init regmap: %d\n", ret);
+ 	}
+ 
++	reset = devm_gpiod_get_optional(&i2c->dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(reset))
++		return dev_err_probe(&i2c->dev, PTR_ERR(reset), "Failed to claim reset GPIO\n");
++	if (reset) {
++		usleep_range(1000, 2000);
++		gpiod_set_value_cansleep(reset, 0);
++		usleep_range(2000, 4000);
++	}
++
+ 	/* aw pa init */
+ 	ret = aw88261_init(aw88261, i2c, aw88261->regmap);
+ 	if (ret)
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -57,7 +57,7 @@
+ 	struct snd_soc_jack *dp_jack  = NULL;
+ 	int dp_pcm_id = 0;
+ 	struct snd_soc_dai *codec_dai;
+-	int i;
++	int i, ret;
+ 
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
+@@ -83,6 +83,15 @@
+ 			snd_soc_dai_set_fmt(codec_dai, SND_SOC_DAIFMT_CBC_CFC |
+ 					    SND_SOC_DAIFMT_I2S |
+ 					    SND_SOC_DAIFMT_NB_NF);
++			if (cpu_dai->id == TERTIARY_TDM_RX_0 &&
++			    of_machine_is_compatible("xiaomi,mondrian")) {
++				unsigned int mask = 0;
++
++				ret = snd_soc_dai_set_tdm_slot(codec_dai, 0, mask, 0, 0);
++				if (ret)
++					return ret;
++				continue;
++			}
+ 			if (rtd->dai_link->num_codecs == 2)
+ 				snd_soc_dai_set_channel_map(codec_dai, 0, NULL, 2, slots);
+ 			else if (rtd->dai_link->num_codecs > 2)
+@@ -175,8 +184,12 @@
+ 	if (idx < 0)
+ 		return 0;
+ 
+-	bclk = params_rate(params) * params_channels(params) *
+-	       params_physical_width(params);
++	if (cpu_dai->id == TERTIARY_TDM_RX_0 &&
++	    of_machine_is_compatible("xiaomi,mondrian"))
++		bclk = params_rate(params) * 2 * 16;
++	else
++		bclk = params_rate(params) * params_channels(params) *
++		       params_physical_width(params);
+ 	data->mi2s_bclk[idx] = bclk;
+ 
+ 	for_each_rtd_codec_dais(rtd, i, codec_dai) {

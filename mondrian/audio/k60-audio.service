@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore verified Mondrian microphone and speaker routes
+After=systemd-udev-trigger.service alsa-restore.service alsa-state.service
+ConditionPathExists=/proc/device-tree/sound/speaker-playback-dai-link
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sh -c 'while [ ! -d /proc/asound/XIAOMIMONDRIAN/pcm0p ] || [ ! -d /proc/asound/XIAOMIMONDRIAN/pcm1c ]; do sleep 1; done'
+ExecStart=/bin/sh /run/k60-audio/enable-mic-capture.sh
+ExecStart=/bin/sh /run/k60-audio/configure-playback.sh
+RemainAfterExit=yes
+TimeoutStartSec=32s

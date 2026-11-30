@@ -1,0 +1,56 @@
+#!/bin/busybox sh
+set -eu
+
+export PATH=/bin
+sample=/tmp/ufs-sample.$$
+trap 'busybox rm -f "$sample"' EXIT
+disks=
+for attempt in $(seq 1 15); do
+    for entry in /sys/block/sd*; do
+        [ -e "$entry" ] || continue
+        case "$(readlink -f "$entry")" in
+            */1d84000.*/*) disks="$disks ${entry##*/}" ;;
+        esac
+    done
+    [ -z "$disks" ] || break
+    sleep 1
+done
+
+if [ -z "$disks" ]; then
+    printf 'UFS_RESULT=no_disks\n'
+    dmesg | busybox grep -Ei 'ufs|scsi|timed out|I/O error' | busybox tail -30 || :
+    exit 1
+fi
+
+for disk in $disks; do
+    blockdev --setro "/dev/$disk"
+    [ "$(blockdev --getro "/dev/$disk")" = 1 ]
+    printf 'UFS_DISK=%s ro=1 sectors_512=%s model=%s\n' \
+        "$disk" "$(cat "/sys/block/$disk/size")" "$(cat "/sys/block/$disk/device/model")"
+done
+
+parts=0
+samples=0
+for disk in $disks; do
+    for entry in "/sys/block/$disk/$disk"[0-9]*; do
+        [ -r "$entry/partition" ] || continue
+        parts=$((parts + 1))
+        name=$(awk -F= '$1 == "PARTNAME" { print $2 }' "$entry/uevent")
+        case "$name" in
+            boot_a|vendor_boot_a|dtbo_a|vbmeta_a)
+                node="/dev/${entry##*/}"
+                [ "$(blockdev --getro "$node")" = 1 ]
+                dd if="$node" of="$sample" bs=4096 count=1 2>/dev/null
+                [ "$(busybox wc -c < "$sample")" -eq 4096 ]
+                digest=$(sha256sum "$sample")
+                printf 'UFS_SAMPLE=%s node=%s ro=1 bytes=4096 sha256=%s\n' \
+                    "$name" "$node" "${digest%% *}"
+                samples=$((samples + 1))
+                ;;
+        esac
+    done
+done
+printf 'UFS_PARTITIONS=%s UFS_SAMPLES=%s\n' "$parts" "$samples"
+dmesg | busybox grep -Ei 'ufs|Attached SCSI disk|I/O error' | busybox tail -22 || :
+[ "$samples" -eq 4 ]
+printf 'UFS_RESULT=read_only_pass\n'

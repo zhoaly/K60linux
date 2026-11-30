@@ -1,0 +1,129 @@
+--- a/drivers/input/touchscreen/goodix_berlin_core.c
++++ b/drivers/input/touchscreen/goodix_berlin_core.c
+@@ -30,6 +30,7 @@
+ #include <linux/input/mt.h>
+ #include <linux/input/touchscreen.h>
+ #include <linux/jiffies.h>
++#include <linux/of.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+@@ -176,8 +177,11 @@
+ 	/* Runtime parameters extracted from IC_INFO buffer  */
+ 	u32 touch_data_addr;
+ 	u32 frame_data_addr;
++	u32 cmd_addr;
++	u16 cmd_max_len;
+ 	u16 frame_data_head_len;
+ 	unsigned long next_header_sample;
++	bool mondrian_coordinate_mode;
+ 
+ 	const struct goodix_berlin_ic_data *ic_data;
+ 
+@@ -354,6 +358,8 @@
+ 	misc = (struct goodix_berlin_ic_info_misc *)&data[offset];
+ 	cd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+ 	cd->frame_data_addr = le32_to_cpu(misc->frame_data_addr);
++	cd->cmd_addr = le32_to_cpu(misc->cmd_addr);
++	cd->cmd_max_len = le16_to_cpu(misc->cmd_max_len);
+ 	cd->frame_data_head_len = le16_to_cpu(misc->frame_data_head_len);
+ 	cd->next_header_sample = jiffies;
+ 	dev_info(cd->dev, "report areas touch=%08x frame=%08x frame_header_len=%u\n",
+@@ -472,8 +478,9 @@
+ 		touchscreen_report_pos(cd->input_dev, &cd->props,
+ 				       __le16_to_cpu(t->x), __le16_to_cpu(t->y),
+ 				       true);
+-		input_report_abs(cd->input_dev, ABS_MT_TOUCH_MAJOR,
+-				 __le16_to_cpu(t->w));
++		if (!cd->mondrian_coordinate_mode)
++			input_report_abs(cd->input_dev, ABS_MT_TOUCH_MAJOR,
++					 __le16_to_cpu(t->w));
+ 	}
+ 
+ 	input_mt_sync_frame(cd->input_dev);
+@@ -542,6 +549,66 @@
+ 	}
+ 	dev_info(cd->dev, "report headers touch=%*phN frame=%*phN\n",
+ 		 (int)GOODIX_BERLIN_HEADER_SIZE, &cd->event.hdr, len, frame);
++}
++
++/* Stock M11A firmware uses a 16-byte command mailbox and U8/LE checksum. */
++static int mondrian_goodix_mode_cmd(struct goodix_berlin_core *cd, u8 cmd, u8 arg)
++{
++	u8 packet[16] = { 0, 0, 5, cmd, arg };
++	u8 reply[sizeof(packet)] = { 0 };
++	int error, i;
++
++	put_unaligned_le16(packet[2] + cmd + arg, packet + 5);
++	error = regmap_raw_write(cd->regmap, cd->cmd_addr, packet, sizeof(packet));
++	if (error)
++		return error;
++
++	for (i = 0; i < 6; i++) {
++		error = regmap_raw_read(cd->regmap, cd->cmd_addr, reply, sizeof(reply));
++		if (error)
++			return error;
++		if (reply[1] == 0x80) {
++			usleep_range(4000, 4100);
++			dev_info(cd->dev, "mode command 0x%02x/0x%02x accepted, state=0x%02x ack=0x%02x\n",
++				 cmd, arg, reply[0], reply[1]);
++			return 0;
++		}
++		if (reply[1] > 2)
++			break;
++		usleep_range(1000, 1100);
++	}
++
++	dev_warn(cd->dev, "mode command 0x%02x/0x%02x did not complete, reply=%*phN\n",
++		 cmd, arg, (int)sizeof(reply), reply);
++	return -ETIMEDOUT;
++}
++
++static void mondrian_goodix_coordinate_mode(struct goodix_berlin_core *cd)
++{
++	static const u8 patch_vid[] = { 0x05, 0x80, 0x02, 0x63 };
++	int error;
++
++	if (!of_machine_is_compatible("xiaomi,mondrian") ||
++	    memcmp(cd->fw_version.patch_pid, "9916R", 5) ||
++	    memcmp(cd->fw_version.patch_vid, patch_vid, sizeof(patch_vid)) ||
++	    cd->cmd_addr != 0x10174 || cd->cmd_max_len != 16 ||
++	    cd->touch_data_addr != 0x10308 || cd->frame_data_addr != 0x10400 ||
++	    cd->frame_data_head_len != 16) {
++		dev_warn(cd->dev, "skipping coordinate mode experiment on unexpected device or firmware\n");
++		return;
++	}
++
++	/* The board's THP=1 stock branch turns off raw frames, then enables input. */
++	error = mondrian_goodix_mode_cmd(cd, 0x90, 0x00);
++	if (!error)
++		error = mondrian_goodix_mode_cmd(cd, 0x91, 0x81);
++	if (error) {
++		dev_warn(cd->dev, "coordinate mode experiment failed: %d\n", error);
++		return;
++	}
++
++	/* This firmware has not reported a usable touch-major value. */
++	cd->mondrian_coordinate_mode = true;
+ }
+ 
+ static irqreturn_t goodix_berlin_irq(int irq, void *data)
+@@ -656,7 +723,8 @@
+ 			     0, SZ_64K - 1, 0, 0);
+ 	input_set_abs_params(cd->input_dev, ABS_MT_POSITION_Y,
+ 			     0, SZ_64K - 1, 0, 0);
+-	input_set_abs_params(cd->input_dev, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
++	if (!cd->mondrian_coordinate_mode)
++		input_set_abs_params(cd->input_dev, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
+ 
+ 	touchscreen_parse_properties(cd->input_dev, true, &cd->props);
+ 
+@@ -815,6 +883,8 @@
+ 		return error;
+ 	}
+ 
++	mondrian_goodix_coordinate_mode(cd);
++
+ 	error = goodix_berlin_input_dev_config(cd, id);
+ 	if (error) {
+ 		dev_err(dev, "failed set input device");

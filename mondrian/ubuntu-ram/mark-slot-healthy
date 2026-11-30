@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+exec 9>/run/k60-mark-healthy.lock
+flock -n 9
+[[ $(findmnt -n -o SOURCE /) == /dev/sda38 ]]
+[[ $(findmnt -n -o FSTYPE /) == ext4 ]]
+[[ $(findmnt -n -o VFS-OPTIONS /) == rw,* ]]
+systemctl is-active --quiet multi-user.target
+systemctl is-active --quiet mondrian-usb-network.service
+[[ -z $(systemctl --failed --no-legend --plain) ]]
+[[ $(readlink -f /sys/class/block/sde) == */1d84000.*/* ]]
+[[ $(cat /sys/class/block/sda38/size) == 401821656 ]]
+grep -qxF PARTNAME=ubuntu_root /sys/class/block/sda38/uevent
+grep -qxF PARTNAME=boot_b /sys/class/block/sde43/uevent
+digest=$(head -c 119246848 /dev/sde43 | sha256sum)
+case ${digest%% *} in
+  44f6fe6c0a7f2b498af0eda0d16fd1f6cd6314d22143799429006f12e883b892|694ec73bf5813e838f5b74eea19670a53ff3198801530c1f2a994c4b09ea0300) ;;
+  *) exit 1 ;;
+esac
+exec /usr/local/libexec/k60-mark-slot-success

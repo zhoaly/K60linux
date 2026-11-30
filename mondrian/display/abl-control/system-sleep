@@ -1,0 +1,7 @@
+#!/bin/sh
+# Ignore hibernation. The local display hook only handles suspend.
+case "$1:$2" in
+    pre:suspend|post:suspend)
+        exec /usr/bin/python3 -u /usr/local/libexec/k60-abl-display/control.py "$1"
+        ;;
+esac

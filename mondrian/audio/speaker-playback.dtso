@@ -1,0 +1,89 @@
+/dts-v1/;
+/plugin/;
+
+&{/soc@0/geniqup@8c0000/i2c@880000} {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	amp0: speaker-amplifier@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;
+		reset-gpios = <&tlmm 1 1>;
+		awinic,audio-channel = <0>;
+		firmware-name = "aw882xx_acf.bin";
+		sound-name-prefix = "Amp0";
+		#sound-dai-cells = <0>;
+	};
+
+	amp1: speaker-amplifier@35 {
+		compatible = "awinic,aw88261";
+		reg = <0x35>;
+		reset-gpios = <&tlmm 3 1>;
+		awinic,audio-channel = <1>;
+		firmware-name = "aw882xx_acf.bin";
+		sound-name-prefix = "Amp1";
+		#sound-dai-cells = <0>;
+	};
+};
+
+&tlmm {
+	speaker-pins-state {
+		gpio-hog;
+		gpios = <52 0>;
+		output-low;
+		line-name = "speaker-output-select";
+	};
+
+	tert_tdm: tertiary-tdm-state {
+		sck-pins {
+			pins = "gpio121";
+			function = "mi2s2_sck";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		data0-pins {
+			pins = "gpio122";
+			function = "mi2s2_data0";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		ws-pins {
+			pins = "gpio123";
+			function = "mi2s2_ws";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		data1-pins {
+			pins = "gpio124";
+			function = "mi2s2_data1";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/sound} {
+	pinctrl-0 = <&tert_tdm>;
+	pinctrl-names = "default";
+	clocks = <&q6prmcc 39 4>; /* Tertiary TDM IBIT, inverted */
+	clock-names = "tertiary-mi2s";
+
+	speaker-playback-dai-link {
+		link-name = "Speaker Playback";
+
+		cpu {
+			sound-dai = <&q6apmbedai 56>; /* TERTIARY_TDM_RX_0 */
+		};
+
+		codec {
+			sound-dai = <&amp0>, <&amp1>;
+		};
+
+		platform {
+			sound-dai = <&q6apm>;
+		};
+	};
+};

@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+set -eu
+
+root=$1
+profile=$root/run/k60-adreno-profile
+dropins=$root/run/systemd/system/k60-phosh.service.d
+payload=/k60-adreno-profile
+
+# The base rootfs provides the enabled units, system user and desktop packages.
+# Bind the known-good versions over their installed paths for this boot only.
+while read -r source destination; do
+    test -e "$root/$destination"
+done < "$payload/bindings"
+mkdir -p "$profile" "$dropins"
+busybox cp -a "$payload/." "$profile/"
+while read -r source destination; do
+    busybox mount -o bind "$profile/$source" "$root/$destination"
+done < "$profile/bindings"
+busybox cp -p "$profile/persistent-phosh.conf" "$dropins/90-adreno.conf"

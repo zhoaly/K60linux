@@ -1,0 +1,35 @@
+--- a/src/seat.c
++++ b/src/seat.c
+@@ -512,6 +512,21 @@
+   if (!output)
+     output = phoc_desktop_get_builtin_output (desktop);
+ 
++  /* simpledrm reports the panel as Unknown-1, which is not recognized as
++   * builtin. With a single output, map absolute input devices to it so
++   * touch coordinates follow the output transform. */
++  if (!output) {
++    PhocOutput *candidate;
++    guint n_outputs = 0;
++
++    wl_list_for_each (candidate, &desktop->outputs, link) {
++      output = candidate;
++      n_outputs++;
++    }
++    if (n_outputs != 1)
++      output = NULL;
++  }
++
+   if (!output)
+     return;
+ 
+--- a/meson.build
++++ b/meson.build
+@@ -69,7 +69,7 @@
+ if not embed_wlroots.disabled() and wlroots_proj.found()
+   wlroots = wlroots_proj.get_variable('wlroots')
+ else
+-  wlroots = dependency('wlroots-0.19', version: '>= 0.19.3')
++  wlroots = dependency('wlroots-0.19', version: '>= 0.19.2')
+ endif
+ wlroots_has_xwayland = wlroots.get_variable(pkgconfig: 'have_xwayland', internal: 'have_xwayland') == 'true'
+ 

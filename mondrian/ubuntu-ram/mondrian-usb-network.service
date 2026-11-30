@@ -1,0 +1,13 @@
+[Unit]
+Description=Mondrian USB link-local network
+After=systemd-udevd.service
+ConditionPathExists=/sys/class/net/usb0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ip link set usb0 up
+ExecStart=/usr/sbin/ip -6 addr replace fe80::6b60/64 dev usb0 nodad
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

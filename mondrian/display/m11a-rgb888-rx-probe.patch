@@ -1,0 +1,43 @@
+--- a/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-m11a.c
+@@ -146,10 +146,10 @@
+ 
+ static int m11a_get_modes(struct drm_panel *panel, struct drm_connector *connector)
+ {
+-	/* CMD mode HFP represents link transfer overhead for the 1.2 Gbps lane rate. */
++	/* Stock RGB888 wire format with DSC 10 bpc; HFP keeps the 1.2 Gbps lane rate. */
+ 	static const struct drm_display_mode mode = {
+-		.clock = 365021,
+-		.hdisplay = 1440, .hsync_start = 1860, .hsync_end = 1872, .htotal = 1880,
++		.clock = 405018,
++		.hdisplay = 1440, .hsync_start = 2066, .hsync_end = 2078, .htotal = 2086,
+ 		.vdisplay = 3200, .vsync_start = 3216, .vsync_end = 3230, .vtotal = 3236,
+ 		.width_mm = 70, .height_mm = 154,
+ 		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+@@ -203,7 +203,7 @@
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset), "failed to get reset GPIO\n");
+ 
+ 	dsi->lanes = 4;
+-	dsi->format = MIPI_DSI_FMT_RGB101010;
++	dsi->format = MIPI_DSI_FMT_RGB888;
+ 	dsi->mode_flags = MIPI_DSI_MODE_LPM;
+ 	dsi->dsc = &ctx->dsc;
+ 	dsi->dsc_slices_per_packet = 2;
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2330,6 +2330,15 @@
+ 		 * after that dcs header lost during shift into registers
+ 		 */
+ 		dlen = dsi_cmd_dma_rx(msm_host, buf, rx_byte, pkt_size);
++		dev_info_ratelimited(&msm_host->pdev->dev,
++			"DSI RX request=%*phN expected=%zu readback_ctrl=%08x words=%08x/%08x/%08x/%08x ack=%08x\n",
++			(int)msg->tx_len, msg->tx_buf, msg->rx_len,
++			dsi_read(msm_host, REG_DSI_RDBK_DATA_CTRL),
++			dsi_read(msm_host, REG_DSI_RDBK_DATA(0)),
++			dsi_read(msm_host, REG_DSI_RDBK_DATA(1)),
++			dsi_read(msm_host, REG_DSI_RDBK_DATA(2)),
++			dsi_read(msm_host, REG_DSI_RDBK_DATA(3)),
++			dsi_read(msm_host, REG_DSI_ACK_ERR_STATUS));
+ 
+ 		if (dlen <= 0)
+ 			return 0;

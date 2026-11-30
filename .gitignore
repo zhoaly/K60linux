@@ -1,0 +1,7 @@
+/device-info/
+/firmware/
+/out/
+/src/
+
+.DS_Store
+AGENTS.md

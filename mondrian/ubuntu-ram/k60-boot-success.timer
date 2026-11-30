@@ -1,0 +1,10 @@
+[Unit]
+Description=Check K60 Ubuntu health before marking slot B successful
+
+[Timer]
+OnBootSec=45s
+AccuracySec=1s
+Unit=k60-boot-success.service
+
+[Install]
+WantedBy=timers.target

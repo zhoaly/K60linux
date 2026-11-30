@@ -1,0 +1,12 @@
+ca-certificates
+curl
+git
+iputils-ping
+kmod
+openssh-server
+python3
+rsync
+sudo
+systemd-resolved
+systemd-timesyncd
+xz-utils

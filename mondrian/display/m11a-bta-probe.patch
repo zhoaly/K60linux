@@ -1,0 +1,73 @@
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -8,6 +8,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/err.h>
+ #include <linux/interrupt.h>
++#include <linux/iopoll.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/of.h>
+ #include <linux/of_graph.h>
+@@ -141,6 +142,7 @@
+ 	const struct msm_dsi_cfg_handler *cfg_hnd;
+ 
+ 	struct completion dma_comp;
++	u32 probe_xfer_irq; /* Snapshotted under intr_lock */
+ 	struct completion video_comp;
+ 	struct mutex dev_mutex;
+ 	struct mutex cmd_mutex;
+@@ -1694,6 +1696,7 @@
+ 
+ 	spin_lock_irqsave(&msm_host->intr_lock, flags);
+ 	isr = dsi_read(msm_host, REG_DSI_INTR_CTRL);
++	msm_host->probe_xfer_irq |= isr;
+ 	dsi_write(msm_host, REG_DSI_INTR_CTRL, isr);
+ 	spin_unlock_irqrestore(&msm_host->intr_lock, flags);
+ 
+@@ -2285,6 +2288,9 @@
+ 	buf = msm_host->rx_buf;
+ 	end = 0;
+ 	while (!end) {
++		unsigned long irq_flags;
++		u32 irq_at_dma, irq_at_end, rb_at_dma, rb_at_end;
++		int count_poll;
+ 		u8 tx[2] = {pkt_size & 0xff, pkt_size >> 8};
+ 		struct mipi_dsi_msg max_pkt_size_msg = {
+ 			.channel = msg->channel,
+@@ -2313,6 +2319,10 @@
+ 			wmb(); /* release cleared status before transfer */
+ 		}
+ 
++		spin_lock_irqsave(&msm_host->intr_lock, irq_flags);
++		msm_host->probe_xfer_irq = 0;
++		spin_unlock_irqrestore(&msm_host->intr_lock, irq_flags);
++
+ 		ret = dsi_cmds2buf_tx(msm_host, msg);
+ 		if (ret < 0) {
+ 			pr_err("%s: Read cmd Tx failed, %d\n", __func__, ret);
+@@ -2329,6 +2339,25 @@
+ 		 * since rx fifo is 16 bytes, dcs header is kept at first loop,
+ 		 * after that dcs header lost during shift into registers
+ 		 */
++		/* Diagnose whether the panel reply arrives after DMA completion. */
++		rb_at_dma = dsi_read(msm_host, REG_DSI_RDBK_DATA_CTRL);
++		spin_lock_irqsave(&msm_host->intr_lock, irq_flags);
++		irq_at_dma = msm_host->probe_xfer_irq |
++			     dsi_read(msm_host, REG_DSI_INTR_CTRL);
++		spin_unlock_irqrestore(&msm_host->intr_lock, irq_flags);
++		count_poll = read_poll_timeout(dsi_read, rb_at_end, rb_at_end & GENMASK(23, 16),
++					       100, 20000, false, msm_host, REG_DSI_RDBK_DATA_CTRL);
++		spin_lock_irqsave(&msm_host->intr_lock, irq_flags);
++		irq_at_end = msm_host->probe_xfer_irq |
++			     dsi_read(msm_host, REG_DSI_INTR_CTRL);
++		spin_unlock_irqrestore(&msm_host->intr_lock, irq_flags);
++		dev_info_ratelimited(&msm_host->pdev->dev,
++			"DSI BTA request=%*phN lp=%u dma=%u bta=%u->%u count=%u->%u poll=%d status=%08x timeout=%08x\n",
++			(int)msg->tx_len, msg->tx_buf, !!(msg->flags & MIPI_DSI_MSG_USE_LPM),
++			!!(irq_at_dma & DSI_IRQ_CMD_DMA_DONE), !!(irq_at_dma & DSI_IRQ_BTA_DONE),
++			!!(irq_at_end & DSI_IRQ_BTA_DONE), (rb_at_dma >> 16) & 0xff,
++			(rb_at_end >> 16) & 0xff, count_poll,
++			dsi_read(msm_host, REG_DSI_STATUS0), dsi_read(msm_host, REG_DSI_TIMEOUT_STATUS));
+ 		dlen = dsi_cmd_dma_rx(msm_host, buf, rx_byte, pkt_size);
+ 		dev_info_ratelimited(&msm_host->pdev->dev,
+ 			"DSI RX request=%*phN expected=%zu readback_ctrl=%08x words=%08x/%08x/%08x/%08x ack=%08x\n",

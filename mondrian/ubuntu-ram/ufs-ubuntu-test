@@ -1,0 +1,95 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+mount_dir=$(mktemp -d /run/mondrian-ufs.XXXXXX)
+cleanup() {
+    if mountpoint -q "$mount_dir"; then umount "$mount_dir"; fi
+    rmdir "$mount_dir"
+}
+trap cleanup EXIT
+
+declare -A part
+disk_count=0
+partition_count=0
+for disk in /sys/block/sd*; do
+    [[ -e $disk ]] || continue
+    [[ $(readlink -f "$disk") == */1d84000.*/* ]] || continue
+    node=/dev/${disk##*/}
+    [[ $(blockdev --getro "$node") == 1 ]]
+    printf 'UFS_DISK=%s ro=1 bytes=%s\n' "$node" "$(blockdev --getsize64 "$node")"
+    ((disk_count += 1))
+    for entry in "$disk"/"${disk##*/}"[0-9]*; do
+        [[ -r $entry/partition ]] || continue
+        node=/dev/${entry##*/}
+        [[ $(blockdev --getro "$node") == 1 ]]
+        name=$(sed -n 's/^PARTNAME=//p' "$entry/uevent")
+        if [[ -n $name ]]; then part["$name"]=$node; fi
+        ((partition_count += 1))
+    done
+done
+printf 'UFS_LUNS=%d UFS_PARTITIONS=%d UFS_ALL_READ_ONLY=1\n' "$disk_count" "$partition_count"
+[[ $disk_count == 6 && $partition_count == 134 ]]
+
+while read -r name expected; do
+    digest=$(dd if="${part[$name]}" bs=4096 count=1 iflag=fullblock status=none | sha256sum)
+    digest=${digest%% *}
+    printf 'UFS_SAMPLE=%s sha256=%s\n' "$name" "$digest"
+    [[ $digest == "$expected" ]]
+done <<'EOF'
+boot_a b7eea9911b436a3321dc42ff4796bbc619600c173aaa4adae672dd481ee629cf
+vendor_boot_a 8059f4bc3009e79b09a85f5cab944b3662efe9ef3f232f7b626740e39192e5e7
+dtbo_a d42348e2154e8d279c73e2c4a3870e3ca29cce66d597b0df5bb4f239f3c8136c
+vbmeta_a 1dd77fb68242d0540c8b0b0cd489d42c6e67ed8ab899ef2ea88e63e03fc88fe1
+EOF
+
+mounted=0
+for name in persist cust cache metadata; do
+    node=${part[$name]:-}
+    [[ -n $node ]] || continue
+    fs_type=$(blkid -p -s TYPE -o value "$node" || :)
+    printf 'UFS_MOUNT_CANDIDATE=%s type=%s\n' "$name" "$fs_type"
+    [[ $fs_type == ext4 ]] || continue
+    if mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$node" "$mount_dir"; then
+        [[ $(findmnt --mountpoint "$mount_dir" -no VFS-OPTIONS) == ro,* ]]
+        printf 'UFS_MOUNT_PASS=%s options=%s\n' "$name" "$(findmnt --mountpoint "$mount_dir" -no OPTIONS)"
+        stat -f -c 'UFS_MOUNT_BLOCK_SIZE=%S UFS_MOUNT_BLOCKS=%b' "$mount_dir"
+        umount "$mount_dir"
+        mounted=1
+        break
+    fi
+done
+
+target=${part[super]}
+stats=/sys/class/block/${target##*/}/stat
+block_size=4194304
+blocks_per_chunk=64
+chunk_count=4
+target_bytes=$((block_size * blocks_per_chunk * chunk_count))
+(( $(blockdev --getsize64 "$target") >= target_bytes ))
+sectors_before=$(awk '{print $3}' "$stats")
+printf 'UFS_SEQUENTIAL_BEGIN=super target_bytes=%d\n' "$target_bytes"
+read_pass=1
+for ((chunk=0; chunk<chunk_count; chunk++)); do
+    offset=$((chunk * blocks_per_chunk))
+    if timeout -k 4s 22s dd if="$target" of=/dev/null bs="$block_size" skip="$offset" \
+        count="$blocks_per_chunk" iflag=fullblock; then
+        printf 'UFS_CHUNK_COMPLETE=%d\n' "$((chunk + 1))"
+    else
+        printf 'UFS_CHUNK_FAILED=%d\n' "$((chunk + 1))"
+        read_pass=0
+        break
+    fi
+done
+sectors_after=$(awk '{print $3}' "$stats")
+read_bytes=$(( (sectors_after - sectors_before) * 512 ))
+printf 'UFS_HARDWARE_READ_BYTES=%d\n' "$read_bytes"
+if (( read_bytes < target_bytes )); then read_pass=0; fi
+
+if dmesg | grep -Ei '(ufshcd|1d84000|scsi|blk_update_request).*(timed out|timeout|reset|fatal|I/O error)|Buffer I/O error|I/O error, dev sd'; then
+    printf 'UFS_KERNEL_ERRORS=seen\n'
+    exit 1
+fi
+printf 'UFS_KERNEL_ERRORS=0\n'
+[[ $mounted == 1 && $read_pass == 1 ]]
+printf 'UFS_UBUNTU_RESULT=pass\n'
