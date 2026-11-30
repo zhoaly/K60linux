@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare K60 runtime firmware path and display mode
+DefaultDependencies=no
+Before=systemd-modules-load.service k60-bluetooth-radio.service k60-cellular-firmware.service k60-phosh.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec 'ln -sfn /usr/lib/firmware /run/k60-wifi-fw; ln -sfn /usr/local/libexec/k60-audio /run/k60-audio; if [ -w /sys/module/simpledrm/parameters/k60_full_copy ]; then printf Y > /sys/module/simpledrm/parameters/k60_full_copy; fi'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

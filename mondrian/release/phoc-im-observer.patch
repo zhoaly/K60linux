@@ -1,0 +1,258 @@
+--- a/src/input-method-relay.h
++++ b/src/input-method-relay.h
+@@ -28,6 +28,7 @@
+ 
+   struct wl_list     text_inputs; /*  PhocTextInput::link */
+   struct wlr_input_method_v2 *input_method; /* doesn't have to be present */
++  struct wl_list     observers; /* PhocImObserver::link: state-only IMs (OSK) */
+ 
+   struct wl_listener text_input_new;
+ 
+--- a/src/input-method-relay.c
++++ b/src/input-method-relay.c
+@@ -35,6 +35,21 @@
+ } PhocTextInput;
+ 
+ 
++typedef struct _PhocImObserver {
++  PhocInputMethodRelay *relay;
++  struct wlr_input_method_v2 *input_method;
++  struct wl_list link;
++  struct wl_listener destroy;
++  struct wl_listener grab_keyboard;
++} PhocImObserver;
++
++static void handle_im_destroy (struct wl_listener *listener, void *data);
++static void handle_im_observer_destroy (struct wl_listener *listener, void *data);
++static void handle_im_observer_grab_keyboard (struct wl_listener *listener, void *data);
++static void relay_setup_keyboard_grab (PhocInputMethodRelay *relay,
++                                       struct wlr_input_method_keyboard_grab_v2 *keyboard_grab);
++
++
+ static void
+ elevate_osk (struct wlr_surface *surface)
+ {
+@@ -131,14 +146,8 @@
+ {
+   PhocInputMethodRelay *relay =
+     wl_container_of (listener, relay, input_method_grab_keyboard);
+-  struct wlr_input_method_keyboard_grab_v2 *keyboard_grab = data;
+ 
+-  /* send modifier state to grab */
+-  struct wlr_keyboard *active_keyboard = wlr_seat_get_keyboard (relay->seat->seat);
+-  wlr_input_method_keyboard_grab_v2_set_keyboard (keyboard_grab, active_keyboard);
+-
+-  wl_signal_add (&keyboard_grab->events.destroy, &relay->input_method_keyboard_grab_destroy);
+-  relay->input_method_keyboard_grab_destroy.notify = handle_im_keyboard_grab_destroy;
++  relay_setup_keyboard_grab (relay, data);
+ }
+ 
+ 
+@@ -162,6 +171,79 @@
+ 
+ 
+ static void
++relay_set_primary_input_method (PhocInputMethodRelay *relay,
++                                struct wlr_input_method_v2 *input_method)
++{
++  relay->input_method = input_method;
++
++  wl_signal_add (&input_method->events.commit, &relay->input_method_commit);
++  relay->input_method_commit.notify = handle_im_commit;
++
++  wl_signal_add (&input_method->events.grab_keyboard, &relay->input_method_grab_keyboard);
++  relay->input_method_grab_keyboard.notify = handle_im_grab_keyboard;
++
++  wl_signal_add (&input_method->events.destroy, &relay->input_method_destroy);
++  relay->input_method_destroy.notify = handle_im_destroy;
++}
++
++static void
++handle_im_observer_destroy (struct wl_listener *listener, void *data)
++{
++  PhocImObserver *obs = wl_container_of (listener, obs, destroy);
++
++  wl_list_remove (&obs->link);
++  wl_list_remove (&obs->destroy.link);
++  wl_list_remove (&obs->grab_keyboard.link);
++  g_free (obs);
++}
++
++static void
++relay_setup_keyboard_grab (PhocInputMethodRelay *relay,
++                           struct wlr_input_method_keyboard_grab_v2 *keyboard_grab)
++{
++  struct wlr_keyboard *active_keyboard = wlr_seat_get_keyboard (relay->seat->seat);
++  wlr_input_method_keyboard_grab_v2_set_keyboard (keyboard_grab, active_keyboard);
++
++  wl_signal_add (&keyboard_grab->events.destroy, &relay->input_method_keyboard_grab_destroy);
++  relay->input_method_keyboard_grab_destroy.notify = handle_im_keyboard_grab_destroy;
++}
++
++/* The OSK never grabs the keyboard; the converting IM does. Whoever grabs
++ * becomes primary, regardless of connection order (fcitx5 -d connects late). */
++static void
++handle_im_observer_grab_keyboard (struct wl_listener *listener, void *data)
++{
++  PhocImObserver *obs = wl_container_of (listener, obs, grab_keyboard);
++  PhocInputMethodRelay *relay = obs->relay;
++  struct wlr_input_method_keyboard_grab_v2 *keyboard_grab = data;
++
++  if (relay->input_method) {
++    PhocImObserver *old = g_new0 (PhocImObserver, 1);
++    old->relay = relay;
++    old->input_method = relay->input_method;
++    old->destroy.notify = handle_im_observer_destroy;
++    wl_signal_add (&old->input_method->events.destroy, &old->destroy);
++    old->grab_keyboard.notify = handle_im_observer_grab_keyboard;
++    wl_signal_add (&old->input_method->events.grab_keyboard, &old->grab_keyboard);
++    wl_list_insert (&relay->observers, &old->link);
++
++    wl_list_remove (&relay->input_method_commit.link);
++    wl_list_remove (&relay->input_method_grab_keyboard.link);
++    wl_list_remove (&relay->input_method_destroy.link);
++    relay->input_method = NULL;
++  }
++
++  struct wlr_input_method_v2 *im = obs->input_method;
++  wl_list_remove (&obs->link);
++  wl_list_remove (&obs->destroy.link);
++  wl_list_remove (&obs->grab_keyboard.link);
++  g_free (obs);
++
++  relay_set_primary_input_method (relay, im);
++  relay_setup_keyboard_grab (relay, keyboard_grab);
++}
++
++static void
+ handle_im_destroy (struct wl_listener *listener, void *data)
+ {
+   PhocInputMethodRelay *relay = wl_container_of (listener, relay, input_method_destroy);
+@@ -195,14 +277,10 @@
+ 
+ 
+ static void
+-relay_send_im_done (PhocInputMethodRelay *relay, struct wlr_text_input_v3 *input)
++relay_send_im_done_to (PhocInputMethodRelay *relay,
++                       struct wlr_input_method_v2 *input_method,
++                       struct wlr_text_input_v3 *input)
+ {
+-  struct wlr_input_method_v2 *input_method = relay->input_method;
+-
+-  if (!input_method) {
+-    g_debug ("Sending IM_DONE but im is gone");
+-    return;
+-  }
+   if (!text_input_is_focused (input)) {
+     /* Don't let input method know about events from unfocused surfaces. */
+     return;
+@@ -225,6 +303,20 @@
+   /* TODO: pass intent, display popup size */
+ }
+ 
++static void
++relay_send_im_done (PhocInputMethodRelay *relay, struct wlr_text_input_v3 *input)
++{
++  PhocImObserver *obs;
++
++  if (!relay->input_method) {
++    g_debug ("Sending IM_DONE but im is gone");
++    return;
++  }
++  relay_send_im_done_to (relay, relay->input_method, input);
++  wl_list_for_each (obs, &relay->observers, link)
++    relay_send_im_done_to (relay, obs->input_method, input);
++}
++
+ 
+ static void
+ handle_text_input_enable (struct wl_listener *listener, void *data)
+@@ -243,6 +335,11 @@
+     return;
+ 
+   wlr_input_method_v2_send_activate (relay->input_method);
++  {
++    PhocImObserver *obs;
++    wl_list_for_each (obs, &relay->observers, link)
++      wlr_input_method_v2_send_activate (obs->input_method);
++  }
+   relay_send_im_done (relay, text_input->input);
+ 
+   elevate_osk (text_input->input->focused_surface);
+@@ -281,6 +378,11 @@
+     return;
+ 
+   wlr_input_method_v2_send_deactivate (relay->input_method);
++  {
++    PhocImObserver *obs;
++    wl_list_for_each (obs, &relay->observers, link)
++      wlr_input_method_v2_send_deactivate (obs->input_method);
++  }
+   relay_send_im_done (relay, text_input->input);
+ }
+ 
+@@ -431,22 +533,29 @@
+   }
+ 
+   if (relay->input_method != NULL) {
+-    g_debug ("Attempted to connect second input method to a seat");
+-    wlr_input_method_v2_send_unavailable (input_method);
++    /* Keep additional input methods (the on-screen keyboard) as state-only
++     * observers: they need activate/deactivate to show and hide, while the
++     * primary input method keeps the keyboard grab and commits. */
++    PhocImObserver *obs = g_new0 (PhocImObserver, 1);
++    obs->relay = relay;
++    obs->input_method = input_method;
++    obs->destroy.notify = handle_im_observer_destroy;
++    wl_signal_add (&input_method->events.destroy, &obs->destroy);
++    obs->grab_keyboard.notify = handle_im_observer_grab_keyboard;
++    wl_signal_add (&input_method->events.grab_keyboard, &obs->grab_keyboard);
++    wl_list_insert (&relay->observers, &obs->link);
++    g_debug ("Input method observer available: %p", input_method);
++
++    PhocTextInput *ti = relay_get_focused_text_input (relay);
++    if (ti) {
++      wlr_input_method_v2_send_activate (input_method);
++      relay_send_im_done_to (relay, input_method, ti->input);
++    }
+     return;
+   }
+ 
+   g_debug ("Input method available: %p", input_method);
+-  relay->input_method = input_method;
+-
+-  wl_signal_add (&relay->input_method->events.commit, &relay->input_method_commit);
+-  relay->input_method_commit.notify = handle_im_commit;
+-
+-  wl_signal_add (&relay->input_method->events.grab_keyboard, &relay->input_method_grab_keyboard);
+-  relay->input_method_grab_keyboard.notify = handle_im_grab_keyboard;
+-
+-  wl_signal_add (&relay->input_method->events.destroy, &relay->input_method_destroy);
+-  relay->input_method_destroy.notify = handle_im_destroy;
++  relay_set_primary_input_method (relay, input_method);
+ 
+   PhocTextInput *text_input = relay_get_focusable_text_input (relay);
+   if (text_input) {
+@@ -464,6 +573,7 @@
+   g_assert (PHOC_IS_SEAT (seat));
+   relay->seat = seat;
+   wl_list_init (&relay->text_inputs);
++  wl_list_init (&relay->observers);
+ 
+   relay->text_input_new.notify = relay_handle_new_text_input;
+   wl_signal_add (&desktop->text_input->events.text_input, &relay->text_input_new);
+@@ -478,6 +588,14 @@
+ {
+   wl_list_remove (&relay->text_input_new.link);
+   wl_list_remove (&relay->input_method_new.link);
++
++  PhocImObserver *obs, *tmp;
++  wl_list_for_each_safe (obs, tmp, &relay->observers, link) {
++    wl_list_remove (&obs->destroy.link);
++    wl_list_remove (&obs->grab_keyboard.link);
++    wl_list_remove (&obs->link);
++    g_free (obs);
++  }
+ }
+ 
+ /**

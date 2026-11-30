@@ -10,9 +10,11 @@
 - [显示与触控](mondrian/display/README.md) · [Phosh 桌面记录](mondrian/display/desktop/README.md) · [中文输入](mondrian/display/desktop/fcitx5-config/README.md)
 - [电源](mondrian/power/README.md) · [Wi-Fi](mondrian/wifi/README.md) · [蓝牙](mondrian/bluetooth/README.md) · [音频](mondrian/audio/README.md) · [蜂窝](mondrian/cellular/README.md)
 
+实验镜像与安装说明参见 [GitHub Releases](https://github.com/zhoaly/K60linux/releases) 和 [发布说明](mondrian/release/README.md)。该版本未进行启动或安装验证，且不含 B 槽自动成功标记。
+
 ## 仓库范围
 
-这里公开项目现有源码、补丁、脚本和文字开发记录，**不是完整的可刷写镜像或完整构建环境**。当前 `boot_b` 及 Ubuntu 根文件系统是不同部分，后者还有安装的软件与持久化配置；仓库中的脚本可能依赖本地的内核源码、既有构建产物和从设备只读提取的专有固件。`out/`、`device-info/`、`firmware/` 和 `src/` 未包含在仓库内，因此历史记录指向这些目录的原始日志和产物链接在公开仓库中不可用。记录中的硬件状态与验证结果均有时间性，不应把历史步骤当成通用刷机指南。
+这里公开项目现有源码、补丁、脚本和文字开发记录。GitHub Releases 提供未经验收的实验性 boot 镜像与独立 rootfs；它们需要逐机准备固件和恢复环境，不是自动安装包。当前 `boot_b` 及 Ubuntu 根文件系统是不同部分，后者还有安装的软件与持久化配置；仓库中的脚本可能依赖本地的内核源码、既有构建产物和从设备只读提取的专有固件。`out/`、`device-info/`、`firmware/` 和 `src/` 未包含在仓库内，因此历史记录指向这些目录的原始日志和产物链接在公开仓库中不可用。记录中的硬件状态与验证结果均有时间性，不应把历史步骤当成通用刷机指南。
 
 修改分区或刷写前应自行核对设备型号、槽位与备份；开发中使用的具体步骤和回退条件见各专题记录。
 

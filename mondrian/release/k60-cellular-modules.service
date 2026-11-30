@@ -1,0 +1,12 @@
+[Unit]
+Description=Load K60 cellular kernel modules
+Requires=k60-cellular-firmware.service
+After=k60-cellular-firmware.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'for m in rmtfs_mem ipa rmnet; do modprobe "$m"; done'
+
+[Install]
+WantedBy=multi-user.target

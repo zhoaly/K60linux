@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialize the Mondrian Bluetooth controller
+Requires=k60-runtime-init.service
+After=k60-runtime-init.service systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/k60-bluetooth/start-radio.sh
+RemainAfterExit=yes
+TimeoutStartSec=45s
+
+[Install]
+WantedBy=multi-user.target
