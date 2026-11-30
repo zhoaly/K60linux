@@ -14,8 +14,10 @@ activate/deactivate 感知焦点来弹出软键盘，fcitx5 的 waylandim 也要
 `phoc-im-observer.patch`：relay 增加 observer 链表。第二个及以后的 IM 成为
 **状态观察者**：收到 activate/deactivate/surrounding/content-type/done（供 OSK
 显隐），但不接 keyboard grab、不做 commit；主 IM（先启动的 fcitx5）保留 grab
-与上屏。主 IM 销毁时提升一个 observer 为主。OSK 按键走 squeekboard 自己的
-virtual-keyboard → seat → 主 IM grab → fcitx5 转换 → relay → text-input 上屏。
+与上屏。主 IM 销毁时保留空位（**不提升 observer**），fcitx5 重连后重新成为主；
+若提升 observer 为主，重连的 fcitx5 会沦为 observer 而失去转换能力（曾踩坑）。
+OSK 按键走 squeekboard 自己的 virtual-keyboard → seat → 主 IM grab → fcitx5
+转换 → relay → text-input 上屏。
 
 `../touch-rotation/phoc-touch-rotation.patch`：触控跟随输出 transform（见
 touch-rotation/README.md），候选窗点选依赖它。
@@ -43,7 +45,9 @@ touch-rotation/README.md），候选窗点选依赖它。
   `phoc.pre-im-observer`（仅触控补丁）→ 当前（双补丁）。
 - `../start-phosh.sh` → `/usr/local/share/k60/desktop/start-phosh.sh`，
   由 `../99-k60-desktop-profile.conf` 在 k60-phosh 启动前覆盖 boot payload 副本。
-- 拼音默认 IM：`/home/k60/.config/fcitx5/profile`（DefaultIM=pinyin）。
+- 拼音默认 IM：`/home/k60/.config/fcitx5/profile`（本目录 `profile`）。
+  **pinyin 必须是 Items/0**：只设 DefaultIM 不够，早期创建的输入上下文会回落到
+  列表第一项；第一项是 keyboard-us 时按键直通、无候选（曾踩坑）。
 
 ## 使用
 
